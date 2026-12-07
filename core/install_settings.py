@@ -13,10 +13,14 @@ Exit codes: 0 done, 1 nothing to do (already there / not there), 2 refused (the 
 """
 import json
 import os
+import re
 import shutil
 import sys
+import tempfile
 
 OURS = "agent_guard.py"
+# The exact command the installer writes: an interpreter that starts here, then the guard inside the project.
+OUR_COMMAND = re.compile(r'^(python3?|py -3)(\.exe)? "\$CLAUDE_PROJECT_DIR/\.agent-core/agent-guard/agent_guard\.py"$')
 
 
 def read_json(path):
@@ -25,17 +29,38 @@ def read_json(path):
 
 
 def write_json(path, data):
-    temporary = path + ".agentbrakes-new"
-    with open(temporary, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=2)
-        handle.write("\n")
-    read_json(temporary)  # it must read back before it replaces anything
-    os.replace(temporary, path)
+    if os.path.islink(path):
+        raise OSError("%s is a symbolic link: not rewritten" % path)
+    handle_number, temporary = tempfile.mkstemp(prefix=".agentbrakes-", dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(handle_number, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+            handle.write("\n")
+        read_json(temporary)  # it must read back before it replaces anything
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+
+def is_our_hook(hook):
+    return isinstance(hook, dict) and bool(OUR_COMMAND.match(str(hook.get("command", ""))))
 
 
 def is_ours(entry):
-    return isinstance(entry, dict) and any(OURS in str(h.get("command", "")) for h in entry.get("hooks", [])
-                                           if isinstance(h, dict))
+    return isinstance(entry, dict) and any(is_our_hook(h) for h in entry.get("hooks", []) if isinstance(entry.get("hooks"), list))
+
+
+def without_ours(entries):
+    """The entries with the guard's hook objects taken out; an entry left with no hook goes too."""
+    kept = []
+    for entry in entries:
+        if isinstance(entry, dict) and isinstance(entry.get("hooks"), list) and any(is_our_hook(h) for h in entry["hooks"]):
+            entry = dict(entry, hooks=[h for h in entry["hooks"] if not is_our_hook(h)])
+            if not entry["hooks"]:
+                continue
+        kept.append(entry)
+    return kept
 
 
 def protect(config, template, names):
@@ -120,7 +145,7 @@ def unmerge(settings, keep, backup):
         return 1
     for event in list(hooks):
         if isinstance(hooks[event], list):
-            hooks[event] = [e for e in hooks[event] if not is_ours(e)]
+            hooks[event] = without_ours(hooks[event])
             if not hooks[event]:
                 del hooks[event]
     if not hooks:
@@ -147,6 +172,14 @@ def unmerge(settings, keep, backup):
 
 
 def main(argv):
+    try:
+        return run(argv)
+    except OSError as error:
+        print("✗ %s" % error, file=sys.stderr)
+        return 2
+
+
+def run(argv):
     if len(argv) >= 5 and argv[1] == "protect":
         return protect(argv[2], argv[3], argv[4])
     if len(argv) >= 5 and argv[1] == "merge":
