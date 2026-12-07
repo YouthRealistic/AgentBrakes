@@ -15,13 +15,14 @@ import guard_insurance  # noqa: E402
 import guard_log  # noqa: E402
 from guard_files import (DEFAULT_CHECK_CONFIGS, DEFAULT_SECRET_FILES, FILE_TOOLS, SECRET_FILES_ALLOW,  # noqa: E402
                          check_file_tool)
-from guard_parse import (ASSIGNMENT, SEPARATORS, SHELLS, commit_skips_checks, fold, git_subcommand,  # noqa: E402
+from guard_parse import (ASSIGNMENT, SEPARATORS, SHELLS, shell_scripts, commit_skips_checks, fold, git_subcommand,  # noqa: E402
                          gpath, interpreter_heredocs, is_git, odd_spelling, protect_escapes, segments, share_form,
                          strip_heredocs, strip_wrappers, to_fs, to_guard, unplaced, words)
 from guard_rules import UNCONFIGURED_TEXT, build_decision, rule_info  # noqa: E402
 
 TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
 HOME_FOLDERS = (".ssh", ".gnupg", ".claude", "Library", "Documents", "Desktop", "Downloads", "Pictures")
+REBUILT_FOLDERS = {"__pycache__", "node_modules", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache"}
 # A command longer than this is not read at all: the guard asks a person instead (AG-INPUT-TOO-LONG). A hook that runs
 # out of time lets the command through, so the time of an answer must not depend on what the agent writes. Most of the
 # reading is linear, but a few patterns are not (many here-documents that never end), and a linear reading is still
@@ -167,6 +168,7 @@ class Guard:
             resolved = self.resolve(str(item), self.root)
             if resolved:
                 self.protected_exact.add(resolved)
+        self.protected_named = sorted(self.protected_exact - {self.root + "/.git"})  # the folders of the settings
         self.protected_exact |= {gpath.join(self.home, name) for name in HOME_FOLDERS}
         self.git_dirs = self.find_git_dirs()
         self.ready = True  # from here on a path that cannot be placed is a finding, not a note about the settings
@@ -326,6 +328,17 @@ class Guard:
         low = fold(path) + "/"
         return any(low.startswith(fold(p).rstrip("/") + "/") for p in self.protected_exact)
 
+    def part_of_protected(self, path):
+        """True for a folder that is there and lies inside a folder the settings protect: deleting `docs/img` deletes
+        a part of `docs`. Not for the folders the guard protects on its own (a project may lie inside `~/Documents`),
+        and not for a cache that is built again (`src/__pycache__`)."""
+        if self.is_temporary(path) or not gpath.isdir(path):
+            return False
+        low = fold(path)
+        inside = [low[len(fold(p).rstrip("/")) + 1:] for p in self.protected_named
+                  if low.startswith(fold(p).rstrip("/") + "/")]
+        return any(not set(rest.split("/")) & REBUILT_FOLDERS for rest in inside)
+
     def inside_guarded(self, path):
         return any((fold(path) + "/").startswith(fold(r).rstrip("/") + "/") for r in self.guarded_roots)
 
@@ -360,6 +373,8 @@ class Guard:
                 self.add("AG-FS-RM-WILDCARD", target)
             elif self.is_protected(path):
                 self.add("AG-FS-RM-PROTECTED", target)
+            elif self.part_of_protected(path):
+                self.add("AG-FS-RM-INSIDE-PROTECTED", target)
 
     def check_rsync_delete(self, seg, base):
         """`rsync --delete SRC DEST` deletes in DEST everything SRC lacks: an empty or wrong source wipes DEST."""
@@ -391,6 +406,8 @@ class Guard:
         path = self.resolve(dest.rstrip("/") or "/", base)
         if path is not None and self.is_protected(path):
             self.add("AG-FS-RSYNC-DELETE", dest)
+        elif path is not None and self.part_of_protected(path):
+            self.add("AG-FS-RM-INSIDE-PROTECTED", "rsync --delete into %s" % dest)
 
     def git_place(self, seg, base):
         """The folder git will act in: `-C path`, `--work-tree`, `GIT_DIR` or the current one."""
@@ -518,11 +535,7 @@ class Guard:
         name = gpath.basename(core[0])
         if name == "eval":
             return [" ".join(core[1:])]
-        scripts = []
-        for i, token in enumerate(core[1:-1], start=1):
-            if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", token):
-                scripts.append(core[i + 1])
-        return scripts
+        return shell_scripts(core[1:])
 
     def walk(self, text, base, depth=0):
         here = base
@@ -556,10 +569,12 @@ class Guard:
             self.safely(self.check_git_danger, seg, here)
             self.safely(guard_checks.check_segment, self, seg, here)
             self.safely(guard_insurance.check_segment, self, seg, here)
-            if depth < 3:
-                core = strip_wrappers(seg)
-                if core and gpath.basename(core[0]) in SHELLS + ("eval",):
-                    for script in self.inner_scripts(core):
+            core = strip_wrappers(seg)
+            if core and gpath.basename(core[0]) in SHELLS + ("eval",):
+                for script in self.inner_scripts(core):
+                    if depth >= 3:  # not read any deeper: a person decides
+                        self.add("AG-INPUT-TOO-LONG", "a command nested in more than three shells")
+                    else:
                         self.walk(protect_escapes(script).replace("\n", " ; "), here, depth + 1)
 
     # ---- gate bypass -------------------------------------------------------------------------

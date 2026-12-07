@@ -16,13 +16,13 @@ import shlex
 
 from guard_checks import SECRET_VAR
 from guard_files import classify_read, classify_write
-from guard_parse import fold, gpath
+from guard_parse import fold, gpath, shell_scripts
 
 MAX_STATEMENTS = 5000  # commands in one call, nested ones counted, as for Bash (guard_core.MAX_SEGMENTS)
 LIST = "\x00"  # stands for an unquoted comma inside one word: `src, docs` is one word that names two folders
 REMOVE = ("remove-item", "ri", "rm", "rmdir", "del", "erase", "rd")
 READ = ("get-content", "gc", "cat", "type", "select-string", "sls")
-WRITE = ("set-content", "add-content", "clear-content", "out-file", "tee-object", "tee")
+WRITE = ("set-content", "sc", "add-content", "ac", "clear-content", "clc", "out-file", "tee-object", "tee")
 MAKE = ("new-item", "ni", "mkdir", "md")
 UNPACK = ("expand-archive",)
 FETCH = ("iwr", "irm", "invoke-webrequest", "invoke-restmethod", "curl", "wget")  # `-OutFile` names a file they write
@@ -287,6 +287,41 @@ class Reader:
                     self.g.add("AG-FS-RM-WILDCARD", target)
                 elif self.g.is_protected(path):
                     self.g.add("AG-FS-RM-PROTECTED", target)
+                elif self.g.part_of_protected(path):
+                    self.g.add("AG-FS-RM-INSIDE-PROTECTED", target)
+
+    def whole_folder(self, target, rule="AG-FS-RM-PROTECTED"):
+        """A folder that a command empties or deletes as a whole: protected, or a part of a protected one."""
+        path = self.g.resolve(target, self.here)
+        self.g.folder_rules_used = True
+        if path is not None and self.g.is_protected(path):
+            self.g.add(rule, target)
+        elif path is not None and self.g.part_of_protected(path):
+            self.g.add("AG-FS-RM-INSIDE-PROTECTED", target)
+
+    def check_robocopy(self, words):
+        """`robocopy source target /MIR` (or `/PURGE`) deletes in the target what the source lacks, like
+        `rsync --delete`. `/L` only lists."""
+        switches = [w.lower() for w in words if re.fullmatch(r"/[A-Za-z0-9]+(:\S*)?", w)]
+        places = [w for w in words if not re.fullmatch(r"/[A-Za-z0-9]+(:\S*)?", w)]
+        if len(places) >= 2 and "/l" not in switches and any(s in ("/mir", "/purge") for s in switches):
+            for target in self.paths(places[1]):
+                self.whole_folder(target, "AG-FS-RSYNC-DELETE")
+
+    def check_clear(self, words, piped_from):
+        """`Get-ChildItem src -Recurse | Clear-Content`, `Clear-Content src\\*`: many files emptied at once."""
+        _, targets, _ = self.arguments(words, value_names=WRITE_VALUES)
+        if targets:
+            listed = [t for t in targets if re.search(r"[*?]", t)]
+        else:
+            listed = list(piped_from[0]) if piped_from and (piped_from[1] or any("*" in t for t in piped_from[0])) else []
+        for word in listed:
+            for target in self.paths(word):
+                path = self.g.resolve(re.sub(r"/?[^/]*[*?][^/]*$", "", target) or ".", self.here)
+                if path is not None and not self.g.is_scratch(path) and self.g.inside_guarded(path):
+                    self.g.folder_rules_used = True
+                    self.g.add("AG-FS-TRUNCATE-MANY", "Clear-Content on the files of %s" % target)
+                    return
 
     def check_read(self, words):
         _, targets, _ = self.arguments(words, value_names=())
@@ -308,8 +343,9 @@ class Reader:
             targets = [into] if into else targets[1:2]
         elif name in FETCH:
             targets = [values[k] for k in ("outfile", "o") if k in values]
-        elif name in MAKE:
-            pass  # every folder or file named
+        elif name in MAKE and "name" in values:  # `-Path folder -Name file`: one path; `-Name` alone is the path
+            targets = [LIST.join(folder.rstrip("\\/") + "/" + part for folder in word.split(LIST) if folder
+                                 for part in values["name"].split(LIST) if part) for word in targets] or [values["name"]]
         else:
             targets = targets + [values[k] for k in ("destination",) if k in values]
         for word in targets:
@@ -333,12 +369,12 @@ class Reader:
         `Start-Process program -ArgumentList ...`. The inner command is read like one typed here. A command for
         PowerShell that is encoded (`-EncodedCommand`) cannot be read: a person decides."""
         plain = [w.replace("\x01", "") for w in words]
-        if depth >= 3:
+        if depth >= 3:  # not read any deeper: a person decides
+            self.g.add("AG-INPUT-TOO-LONG", "a command nested in more than three shells")
             return
         if name in SHELLS:
-            at = next((i for i, w in enumerate(plain) if re.fullmatch(r"-[a-z]*c", w)), None)
-            if at is not None and at + 1 < len(plain):
-                self.g.check_bash(plain[at + 1].replace(LIST, ","), self.here)
+            for script in shell_scripts(plain):
+                self.g.check_bash(script.replace(LIST, ","), self.here)
         elif name == "wsl":
             i = 0
             while i < len(plain) and plain[i].startswith("-"):
@@ -346,7 +382,7 @@ class Reader:
             if plain[i:]:
                 self.g.check_bash(" ".join(shlex.quote(w.replace(LIST, ",")) for w in plain[i:]), self.here)
         elif name == "cmd":
-            at = next((i for i, w in enumerate(plain) if w.lower().startswith(("/c", "/k"))), None)
+            at = next((i for i, w in enumerate(plain) if w.lower().startswith(("/c", "/k", "/r"))), None)
             if at is None:
                 return
             inner = [w for w in [plain[at][2:]] + plain[at + 1:] if w]  # `/c"text"` glues the text to the switch
@@ -362,6 +398,8 @@ class Reader:
                 if part and part[0].lower() in ("rd", "rmdir", "del", "erase") and any(w.lower() == "/s" for w in part[1:]):
                     # cmd's own recursive delete: the same check as `Remove-Item -Recurse`
                     self.check_remove("rd", ["-Recurse"] + [w for w in part[1:] if not re.fullmatch(r"/[A-Za-z]", w)], None)
+                elif part and re.sub(r"\.exe$", "", gpath.basename(part[0].replace("\\", "/")).lower()) in POWERSHELLS + ("cmd",):
+                    self.statements(" ".join(part), depth + 1)  # cmd or PowerShell started from cmd
                 elif part:
                     self.g.check_bash(" ".join(w.replace(LIST, ",") for w in part), self.here)
                 part = []
@@ -371,7 +409,7 @@ class Reader:
                 option = (self.parameter(word) or ("", None))[0]
                 if option in ("e", "ec") or (len(option) >= 2 and "encodedcommand".startswith(option)):
                     return "encoded"
-                if option and "command".startswith(option):
+                if option and ("command".startswith(option) or "commandwithargs".startswith(option) or option == "cwa"):
                     return "command"
                 if option and "file".startswith(option):
                     return "file"
@@ -380,7 +418,8 @@ class Reader:
                 return ""
             takes_value = ("executionpolicy", "ep", "ex", "workingdirectory", "wd", "windowstyle", "w", "wi", "version",
                            "v", "configurationname", "config", "inputformat", "if", "inp", "outputformat", "of", "o",
-                           "psconsolefile", "custompipename", "settingsfile", "settings")
+                           "psconsolefile", "custompipename", "settingsfile", "settings", "configurationfile",
+                           "encodedarguments", "ea")
             def run(words_of_text):
                 text = " ".join(w.replace(LIST, ",") for w in words_of_text)
                 self.statements(text, depth + 1)
@@ -403,11 +442,17 @@ class Reader:
                         run(plain[i:])
                     # The bare word may have been the value of an option the guard does not know: a `-Command`
                     # behind it is read as well. Reading too much only adds a question, never takes one away.
-                    later = next((k for k in range(i + 1, len(plain)) if kind(plain[k]) == "command"), None)
-                    if later is not None:
+                    # The same for an encoded command, in the spellings no other program shares (`-enc`, `-ec`;
+                    # a lone `-e` behind a bare word belongs to that word: `powershell node -e "..."`).
+                    later = next((k for k in range(i + 1, len(plain)) if kind(plain[k]) == "command" or (
+                        kind(plain[k]) == "encoded" and self.parameter(plain[k])[0] != "e")), None)
+                    if later is not None and kind(plain[later]) == "encoded":
+                        self.g.add("AG-DECODE-PIPE-SHELL", "an encoded command for PowerShell (-EncodedCommand)")
+                    elif later is not None:
                         run(plain[later + 1:])
                     return
-                i += 2 if found == "value" else 1
+                # `-ep:Bypass` carries its value in the same word: the next word is an option again
+                i += 2 if found == "value" and self.parameter(plain[i])[1] is None else 1
         elif name in START:
             _, targets, values = self.arguments(words, path_names=("filepath",), value_names=(
                 "argumentlist", "args", "workingdirectory", "verb", "windowstyle", "credential",
@@ -485,6 +530,7 @@ class Reader:
                             break
                 name = re.sub(r"\.exe$", "", words[0].lower())
                 program = gpath.basename(name.replace("\\", "/"))  # `C:\Windows\System32\cmd.exe` is `cmd`
+                name = program if program in ("curl", "wget") else name
                 rest = words[1:]
                 self.g.safely(self.check_environment, name, rest)
                 for k, word in enumerate(rest[:-1]):  # `... > file`
@@ -504,6 +550,8 @@ class Reader:
                     self.g.safely(self.check_read, rest)
                 elif name in WRITE or name in MOVE or name in COPY or name in MAKE or name in UNPACK or name in FETCH:
                     self.g.safely(self.check_write, name, rest)
+                    if name in ("clear-content", "clc"):
+                        self.g.safely(self.check_clear, rest, piped_from)
                     if program in ("curl", "wget"):  # the real programs have their own options (`--output`, `-o file`)
                         line = " ".join(shlex.quote(w.replace(LIST, ",").replace("\x01", "").replace("\\", "/"))
                                         for w in [program] + rest)
@@ -514,6 +562,8 @@ class Reader:
                     self.g.safely(self.check_nested, name if name in START else program, rest, depth)
                 elif name == "set-executionpolicy":
                     self.g.safely(self.check_policy, rest)
+                elif program == "robocopy":
+                    self.g.safely(self.check_robocopy, rest)
                 elif name in CHANGE_FOLDER:
                     _, targets, _ = self.arguments(rest)
                     where = self.paths(targets[0]) if targets else []
@@ -537,6 +587,15 @@ def check_download(guard, command):
         guard.add("AG-NET-PIPE-SHELL", "a download run by Invoke-Expression or as a script block")
 
 
+def check_dotnet_delete(guard, reader, command):
+    """`[System.IO.Directory]::Delete("folder", $true)`: the .NET spelling of a recursive delete, with the folder
+    written out as a text."""
+    pattern = r"(?i)\[(?:System\.)?IO\.Directory\]::Delete\(\s*(['\"])([^'\"]*)\1\s*,\s*\$true"
+    for found in re.finditer(pattern, command.translate(CURLY_QUOTES)):
+        for target in reader.paths(found.group(2)):
+            reader.whole_folder(target)
+
+
 def check_powershell(guard, command, limit):
     if len(command) > limit:
         guard.add("AG-INPUT-TOO-LONG", "%d characters, the limit is %d" % (len(command), limit))
@@ -545,3 +604,4 @@ def check_powershell(guard, command, limit):
     guard.safely(reader.read, command)
     if reader.read_count <= MAX_STATEMENTS:
         guard.safely(check_download, guard, command)
+        guard.safely(check_dotnet_delete, guard, reader, command)

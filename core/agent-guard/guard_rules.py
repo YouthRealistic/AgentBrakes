@@ -34,6 +34,7 @@ RULES = {
     "AG-GIT-WORKTREE-FORCE": ("deny", "git-destructive", "git worktree remove --force drops uncommitted work"),
     # --- files, disks, permissions -------------------------------------------------------------
     "AG-FS-RM-PROTECTED": ("deny", "fs-destructive", "rm -r of a protected folder"),
+    "AG-FS-RM-INSIDE-PROTECTED": ("ask", "fs-destructive", "deletes a folder inside a protected folder (rm -r, Remove-Item -Recurse, rsync --delete)"),
     "AG-FS-RSYNC-DELETE": ("deny", "fs-destructive", "rsync --delete into a protected folder deletes what the source lacks"),
     "AG-FS-RM-WILDCARD": ("deny", "fs-destructive", "rm -r of everything in the working folder"),
     "AG-FS-FIND-DELETE": ("deny", "fs-destructive", "find ... -delete / -exec rm with no filter"),
@@ -72,7 +73,7 @@ RULES = {
     "AG-SECRET-ENV-DUMP": ("ask", "secrets-read", "prints the environment or a secret variable"),
     # --- the guard itself ----------------------------------------------------------------------
     "AG-ERROR-INTERNAL": ("ask", "error", "the guard could not finish its check"),
-    "AG-INPUT-TOO-LONG": ("ask", "too-long", "a command longer than the guard reads in time (over 50 000 characters, 5 000 commands or 100 here-documents)"),
+    "AG-INPUT-TOO-LONG": ("ask", "too-long", "a command longer than the guard reads in time (over 50 000 characters, 5 000 commands or 100 here-documents), or nested in more than three shells"),
     "AG-PATH-UNKNOWN-FORM": ("ask", "unknown-path", "a path written in a form the guard cannot place on a disk (Windows: another computer, a volume or device name, a data stream, a folder of Git Bash alone)"),
 }
 

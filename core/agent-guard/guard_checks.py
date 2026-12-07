@@ -128,16 +128,62 @@ def permission_targets(name, args):
     return items[1:]
 
 
+# For a download: (the short options that name a file or folder written, the other short options that take a value,
+# the long options that name a file or folder written). From the option tables of the two programs. curl: `-o` the
+# file, `-c` the cookie file, `-D` the headers; `-O` takes no value. wget: `-O` the file, `-o` and `-a` the log, `-P`
+# the folder; `-E` takes no value.
+FETCH_OPTIONS = {
+    "curl": ("ocD", "AbCdeEFhHKmPQrtTuUwxXyYz", ("--output", "--output-dir", "--cookie-jar", "--dump-header", "--trace",
+                                                  "--trace-ascii", "--stderr", "--etag-save")),
+    "wget": ("OoaP", "ABDeiIlQRtTUwX", ("--output-document", "--output-file", "--append-output", "--directory-prefix",
+                                        "--save-cookies", "--warc-file")),
+}
+TAR_VALUED = "bCfFgHIKLNTVX"  # the short options of tar that take a value
+
+
+def tar_folders(args):
+    """The folders `tar` unpacks into (`-C`, `--directory`, `--cd`), in every spelling tar reads: `-C dir`, `-Cdir`,
+    `-xC dir` (a bundle: the rest of the word or the next word is the value of the first letter that takes one),
+    `xfC a.tar dir` (the old style: the letters of the first word take the next words in order), `--dir=dir`,
+    `--one-top-level=dir`. Nothing when the archive is plainly only made, listed or compared (`-c`, `-t`, `-r`,
+    `-u`, `-d`, `-A` and their long names, with no sign of unpacking): `-C` then names a folder that is read. When
+    the guard cannot tell what tar is asked to do, the folders count as written."""
+    out, modes, i = [], set(), 0
+    if args and re.fullmatch(r"[A-Za-z]+", args[0]):
+        modes |= set(args[0]) & set("xctrudA")
+        wanted = [letter for letter in args[0] if letter in TAR_VALUED]
+        out += [value for letter, value in zip(wanted, args[1:]) if letter == "C"]
+        i = 1 + len(wanted)
+    while i < len(args):
+        token, following = args[i], args[i + 1:i + 2]
+        if re.fullmatch(r"--(create|list|append|update|diff|compare|catenate|concatenate|delete)", token):
+            modes.add("c")
+        elif re.fullmatch(r"--(di(r(e(c(t(o(r(y)?)?)?)?)?)?)?|cd|one-top-level)(=.*)?", token, re.S):
+            takes_next = "=" not in token and not token.startswith("--one")
+            out += following if takes_next else [token.split("=", 1)[1]] if "=" in token else []
+            i += 1 if takes_next else 0
+        elif re.fullmatch(r"--(ex(t(r(a(c(t)?)?)?)?)?|g(et?)?)", token):
+            modes.add("x")
+        elif re.match(r"-[A-Za-z]", token):
+            for at, letter in enumerate(token[1:], 2):
+                modes |= {letter} & set("xctrudA")
+                if letter in TAR_VALUED:
+                    out += ([token[at:]] if token[at:] else following) if letter == "C" else []
+                    i += 0 if token[at:] else 1
+                    break
+        i += 1
+    return out if "x" in modes or not modes else []
+
+
 def written_tokens(name, args, seg):
     """The command-line words that name files this command writes, deletes, moves or re-modes."""
     pos = positional(args)
     if name in ("rm", "unlink", "rmdir", "shred", "mv", "tee", "truncate", "touch", "mkdir"):
         return pos
-    if name in ("tar", "bsdtar", "gtar", "unzip"):  # the folder an archive is unpacked into
-        into = ("-d",) if name == "unzip" else ("-C", "--directory", "--cd")
-        out = [args[i + 1] for i, token in enumerate(args[:-1]) if token in into]
-        out += [t[2:] for t in args if t.startswith(into[0]) and len(t) > 2]  # glued: `-C.git/hooks`, `-d.agent-core`
-        return out + [t.split("=", 1)[1] for t in args if t.startswith(("--directory=", "--cd="))]
+    if name in ("tar", "bsdtar", "gtar"):
+        return tar_folders(args)
+    if name == "unzip":  # the folder an archive is unpacked into: `-d folder`, glued `-d.agent-core`
+        return [args[i + 1] for i, t in enumerate(args[:-1]) if t == "-d"] + [t[2:] for t in args if t.startswith("-d") and len(t) > 2]
     if name in ("chmod", "chown", "chgrp"):
         return permission_targets(name, args)
     if name in ("cp", "install", "ln", "rsync"):
@@ -157,15 +203,17 @@ def written_tokens(name, args, seg):
         return [t[3:] for t in args if t.startswith("of=")]
     if name in ("curl", "wget"):
         out = []
+        writes, valued, longs = FETCH_OPTIONS[name]
         for i, token in enumerate(args):
-            if token in ("--output", "--output-document") and i + 1 < len(args):
+            if token in longs and i + 1 < len(args):
                 out.append(args[i + 1])
+            elif token.startswith("--") and token.split("=", 1)[0] in longs:
+                out.append(token.split("=", 1)[1])
             elif re.match(r"-[A-Za-z]", token):
-                # A bundle of short options is read letter by letter, the way the program reads it. At the letter
-                # that names the file written, the rest of the word is the file, or the next word when nothing is
-                # left (`-o file`, `-sSLo file`, `-ofile`). Another letter that takes a value ends the bundle: the
-                # rest is its value (`-H"Accept: ..."`). curl's `-O` takes no value; wget's `-O` and `-o` both write.
-                writes, valued = ("o", "AbcCdDeEFhHKmPQrtTuUwxXyYz") if name == "curl" else ("Oo", "aABDeEiIlPQRtTUwX")
+                # A bundle of short options is read letter by letter, the way the program reads it. At a letter
+                # that names a file or folder written, the rest of the word is that name, or the next word when
+                # nothing is left (`-o file`, `-sSLo file`, `-ofile`). Another letter that takes a value ends the
+                # bundle: the rest is its value (`-H"Accept: ..."`).
                 for at, letter in enumerate(token[1:], 2):
                     if letter in writes:
                         if token[at:] or i + 1 < len(args):
@@ -173,8 +221,6 @@ def written_tokens(name, args, seg):
                         break
                     if letter in valued:
                         break
-            elif token.startswith(("--output=", "--output-document=")):
-                out.append(token.split("=", 1)[1])
         return out
     sub, sub_args = git_subcommand(seg)
     if sub in ("rm", "mv"):

@@ -32,7 +32,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 762 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 868 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -71,7 +71,8 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-GIT-UPDATE-REF-DELETE` | deny | git-destructive | git update-ref -d on a protected branch |
 | `AG-GIT-WORKTREE-FORCE` | deny | git-destructive | git worktree remove --force drops uncommitted work |
 | `AG-FS-RM-PROTECTED` | deny | fs-destructive | rm -r of the home folder, the project root, `.git` or a protected folder |
-| `AG-FS-RSYNC-DELETE` | deny | fs-destructive | rsync --delete into a protected folder deletes what the source lacks |
+| `AG-FS-RM-INSIDE-PROTECTED` | ask | fs-destructive | deletes a folder inside a protected folder: `rm -r docs/img`, `Remove-Item -Recurse`, `rsync --delete` into it (a folder that is not there, or a cache such as `__pycache__` or `node_modules`, passes) |
+| `AG-FS-RSYNC-DELETE` | deny | fs-destructive | rsync --delete (in PowerShell: `robocopy /MIR` or `/PURGE`) into a protected folder deletes what the source lacks |
 | `AG-FS-RM-WILDCARD` | deny | fs-destructive | rm -r of everything in the working folder |
 | `AG-FS-FIND-DELETE` | deny | fs-destructive | find ... -delete / -exec rm with no filter |
 | `AG-FS-FIND-DELETE-FILTERED` | ask | fs-destructive | find ... -delete / -exec rm with a filter, in the project |
@@ -104,7 +105,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-SECRET-ENV-DUMP` | ask | secrets-read | prints the environment or a secret variable |
 | `AG-PS-EXECUTION-POLICY` | ask | self-protection | PowerShell: `Set-ExecutionPolicy Bypass` or `Unrestricted` for the user or the machine (for one process, `-Scope Process`, it passes) |
 | `AG-ERROR-INTERNAL` | ask | error | the guard could not finish its check (see `on_error`) |
-| `AG-INPUT-TOO-LONG` | ask | too-long | a command longer than the guard reads in time: over 50 000 characters, 5 000 commands or 100 here-documents (see "When the guard itself fails") |
+| `AG-INPUT-TOO-LONG` | ask | too-long | a command longer than the guard reads in time: over 50 000 characters, 5 000 commands or 100 here-documents, or a command nested in more than three shells (see "When the guard itself fails") |
 | `AG-PATH-UNKNOWN-FORM` | ask | unknown-path | a path written in a form the guard cannot place on a disk (Windows only: another computer `\\server\share`, a volume or device name `\\?\Volume{...}`, a data stream `file::$DATA`, a name ending in a dot, a path relative to a drive `C:x`, a folder of Git Bash alone such as `/usr`); in PowerShell on any system, a recursive delete of the whole folder a `$env:` variable names when that variable is not set where the guard runs |
 
 `python3 guard_cli.py rules` prints this table from the code, and `selftest.py` fails if the code and this
@@ -120,6 +121,12 @@ README ever disagree on which rules exist.
   name is NOT looked for inside other paths) are exempt, so cleaning a scratch copy works.
 - `rm -r`, `find -delete`, `xargs rm`, `shred` and `chmod -R` look at the path: the home folder, the project
   root, `.git`, a folder in `protected_paths`, or a folder that holds one of these. Removal inside temp folders passes.
+- A folder INSIDE a folder of `protected_paths` is a part of it: `rm -r docs/img`, `Remove-Item -Recurse docs\img` and
+  `rsync --delete` into it are asked about (`AG-FS-RM-INSIDE-PROTECTED`; refused in `strict`). Three things pass: a
+  folder that is not on the disk (nothing would be deleted), a cache that is built again (`__pycache__`,
+  `node_modules`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.cache`), and one file (`rm docs/img/logo.png`). The
+  folders the guard protects on its own (`~/Documents` and the like) are not treated this way: a project may lie
+  inside one.
 
 ### Why some rules `ask` and some `deny`
 
@@ -272,8 +279,8 @@ where the hook was never called gets a warning: installed is not alive.
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 762 samples today: 298 to deny,
-142 to ask, 322 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 868 samples today: 340 to deny,
+164 to ask, 364 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
@@ -325,17 +332,23 @@ Still not stopped:
   a script block made from a download); a secret file printed (`Get-Content .env`, `Select-String -Path .env`); the
   environment or a secret variable printed; a write, move or delete of the gates, the hooks or the settings
   (`Set-Content`, `Out-File`, `Tee-Object`, `New-Item`, `mkdir`, `>`, `Move-Item`, `Remove-Item`, the folder of
-  `Expand-Archive`, the `-OutFile` of a download). A command handed to another shell is read like one typed here:
-  `bash -c "..."`, `wsl ...`, `pwsh -Command "..."`, `powershell "..."`, `Start-Process program -ArgumentList ...`,
-  and `cmd /c ...` for git, Unix-style commands and cmd's own recursive deletes (`rd /s`, `del /s`); other cmd
-  commands are not read. An encoded command
+  `Expand-Archive`, the `-OutFile` of a download; `New-Item -Path folder -Name file` is read as one path). Three
+  more ways to lose a folder are read: `robocopy source target /MIR` or `/PURGE` (like `rsync --delete`; `/L` only
+  lists), `[System.IO.Directory]::Delete("folder", $true)` with the folder written out, and `Clear-Content` on
+  many files at once (a wildcard, or a recursive listing piped into it: `AG-FS-TRUNCATE-MANY`). A command handed to
+  another shell is read like one typed here:
+  `bash -c "..."`, `wsl ...`, `pwsh -Command "..."`, `pwsh -CommandWithArgs "..."`, `powershell "..."`,
+  `Start-Process program -ArgumentList ...`,
+  and `cmd /c ...` (also `/k`, `/r`, and cmd inside cmd) for git, Unix-style commands and cmd's own recursive
+  deletes (`rd /s`, `del /s`); other cmd commands are not read. Three levels deep; deeper is asked about. An encoded command
   (`powershell -EncodedCommand`) cannot be read and is asked about (`AG-DECODE-PIPE-SHELL`). A variable of the
   environment (`$env:NAME`) is filled in from the environment the hook runs in, unless the command sets it; a recursive delete of the whole
   folder such a variable names, or of the folder above it, is asked about when the variable is not set there
   (`AG-PATH-UNKNOWN-FORM`). One rule is PowerShell's own: `AG-PS-EXECUTION-POLICY`. It is not a PowerShell parser:
   script blocks and parentheses are read as statement borders, any other variable is followed only when the same
-  command sets it to a plain text, and .NET calls (`[IO.Directory]::Delete`), disk commands, SQL and cloud commands
-  inside PowerShell are not looked at. Checked by the bench and the self-test with PowerShell events on macOS, Linux
+  command sets it to a plain text, and other .NET calls (`[IO.File]::Delete`, a path built in code), moving or
+  renaming a protected folder (`Move-Item src ..\old`: it is not deleted and can be moved back), disk commands, SQL
+  and cloud commands inside PowerShell are not looked at. Checked by the bench and the self-test with PowerShell events on macOS, Linux
   and Windows; not yet run with a live PowerShell tool on Windows.
 - **Every way a file can be read.** Reading `.env` and keys is asked about with Read, Grep and the usual shell readers
   (`cat`, `less`, `head`, `grep`, `jq`, `diff` and more), and a one-line script that names the file
@@ -362,8 +375,12 @@ Still not stopped:
   as a flag (`x=rm; $x -rf ~`, `F=--no-verify; git commit $F`), an alias defined in the same command, a decoder the guard
   does not know (`gzip -d | sh`, `rev | sh`, a one-line Python decoder). All of these pass. Only the plain form of
   decoded text run by a shell (`base64 -d | sh`, `bash -c "$(... base64 -d)"`) is asked about (`AG-DECODE-PIPE-SHELL`). The parser follows quotes and escapes (`r''m`, `\rm`), wrappers (`sudo`, `env`, `timeout`,
-  `nohup`), `cd`, `bash -c` and `eval` of plain text (three levels), here-documents, and variables that hold a path or a
+  `nohup`), `cd`, `bash -c` and `eval` of plain text (three levels; a command nested deeper is asked about, not read), here-documents, and variables that hold a path or a
   file name (`D=~; rm -rf $D`, `F=.env; cat $F`), not every trick.
+- **What is inside an archive.** `tar -x`, `unzip` and `Expand-Archive` are stopped when the folder they unpack into
+  is one the guard protects (`.git/hooks`, `.agent-core`). An archive unpacked into a folder ABOVE those (the project
+  root) passes, though it could carry a `.git/hooks/pre-commit` of its own: the guard does not open archives, and asking
+  about every unpacking in the project would stop ordinary work.
 - **Interpreter one-liners** are judged by simple signs: a delete call plus a protected path, the home folder or the
   working folder. A path computed in code is not followed.
 - **SQL and cloud commands outside the shortlist**, and SQL in a script file, an input file (`psql -f`) or a client
@@ -389,6 +406,13 @@ alone: merge the fragment into its `hooks` block by hand. The matcher must name 
 Claude Code does not have: the `PreSkillShellCommand` block below 2.1.332 (an older version warns about an unknown event at
 every start), the `onFailure` fields below 2.1.295. When the version cannot be read it writes the full fragment and says
 so; `AGENT_CORE_CLAUDE_VERSION=<version>` sets it by hand.
+
+The hook command names the first of `python3`, `python`, `py -3` that starts on your machine. If the agent finds another
+Python than you do (several are installed, or the one on its PATH is broken), name the interpreter by its full path:
+`bash core/install.sh /path/to/repository --create-agent-settings --python /usr/local/bin/python3.12` (or
+`AGENT_CORE_PYTHON=...`). The installer starts it once to see that it works. A full path fits one machine, so do not
+commit it for a team: keep such a hook in `.claude/settings.local.json`. Running the installer again changes only the
+interpreter of the hooks it wrote, and `--uninstall` finds them whatever the path is.
 
 ```json
 {

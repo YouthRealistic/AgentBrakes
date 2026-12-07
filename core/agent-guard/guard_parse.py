@@ -288,6 +288,22 @@ def command_name(seg):
     return os.path.basename(core[0]), core[1:]
 
 
+def shell_scripts(arguments):
+    """The text a shell is told to run, as a list of one or none: `bash -c "text"`, `bash -xc "text"`,
+    `bash -c -- "text"`, `bash -c -o pipefail "text"`. The shell reads all its options first; the text is the first
+    word behind `-c` that is not one of them (a lone `-` ends the options like `--`)."""
+    at = next((i for i, token in enumerate(arguments) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", token)), None)
+    rest = arguments[at + 1:] if at is not None else []
+    i = 0
+    while i < len(rest):
+        if rest[i] in ("--", "-"):
+            return rest[i + 1:i + 2]
+        if rest[i][:1] not in "-+":
+            return [rest[i]]
+        i += 2 if rest[i] in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file") else 1
+    return []
+
+
 def is_git(token):
     return bool(re.search(r"(^|[/\\])git(\.exe)?$", token, re.I if token.lower().endswith(".exe") else 0))
 

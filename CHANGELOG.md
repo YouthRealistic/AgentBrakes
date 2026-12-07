@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.2.2 (not released yet)
+
+- A folder inside a protected folder is a part of it. `rm -r docs/img`, `Remove-Item -Recurse docs\img`, `rd /s` and
+  `rsync --delete` into it are asked about (new rule `AG-FS-RM-INSIDE-PROTECTED`; refused in `strict`). Until now only
+  the folder named in `protected_paths` itself was guarded. A folder that is not on the disk, a cache that is built
+  again (`__pycache__`, `node_modules` and four more) and a single file pass.
+- A command nested in more than three shells (`sh -c "sh -c ..."`) is asked about. It used to pass unread.
+- PowerShell, after two automated security reviews of 1.2.1: an option value glued with a colon (`-ep:Bypass`) no
+  longer hides the option behind it; `-enc` and `-ec` behind a word the guard does not know are asked about;
+  `-CommandWithArgs`, `-ConfigurationFile`, `cmd /r`, cmd inside cmd, `bash -c -- "text"` and `curl.exe` named with
+  its folder are read; `New-Item -Path folder -Name file` is one path.
+- PowerShell, after 40 samples written by an agent that had not seen the code (the guard stopped 20 of its 25
+  dangerous ones, with no false alarm): `robocopy /MIR` and `/PURGE` into a protected folder,
+  `[System.IO.Directory]::Delete("folder", $true)`, `sc`, `ac` and `clc` (the short names of `Set-Content`,
+  `Add-Content`, `Clear-Content`), and `Clear-Content` on many files at once are read. Moving a protected folder
+  away (`Move-Item src ..\old`) still passes, on purpose: nothing is lost (`docs/BENCH.md`).
+- Bash: curl `-c`, `-D`, `--output-dir` and wget `-P`, `-a`, `--directory-prefix` name what is written; wget `-E`
+  takes no value. tar is read in the old style (`tar xfC a.tar dir`), in bundles (`-xC dir`), with `--dir` and
+  `--one-top-level=dir`. An archive that is only made (`tar -czf x.tgz -C .git/hooks .`) was refused; it passes now.
+  `sh -c -- "text"` and `sh -c - "text"` are read.
+- The installer can name the interpreter of the agent hook by its full path: `--python /full/path/to/python3` or
+  `AGENT_CORE_PYTHON`, for a machine where the agent finds another Python than you do. Without it nothing changes.
+  `--uninstall` and a second run find the guard's own hook whatever the path is; before, a hook with a full path was
+  left in the settings file.
+- Not closed, and said so in `THREAT_MODEL.md`: what is inside an archive unpacked into the project root, and
+  spellings of another shell's options that are not listed.
+- Bench: 868 samples (504 to stop, 364 to pass). The new samples that are not PowerShell are in two classes of their
+  own, `nested-shell` and `inside-protected`, so the comparison with other guards still stands on the 340 samples it
+  was measured on.
+
 ## 1.2.1
 
 - The guard reads the PowerShell tool. Until now a PowerShell command passed unread. It now stops, with the same rule

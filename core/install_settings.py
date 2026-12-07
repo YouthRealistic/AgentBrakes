@@ -19,8 +19,12 @@ import sys
 import tempfile
 
 OURS = "agent_guard.py"
-# The exact command the installer writes: an interpreter that starts here, then the guard inside the project.
-OUR_COMMAND = re.compile(r'^(python3?|py -3)(\.exe)? "\$CLAUDE_PROJECT_DIR/\.agent-core/agent-guard/agent_guard\.py"$')
+# The exact command the installer writes: an interpreter, then the guard inside the project. The interpreter is a
+# name that starts here (python3, python, py -3) or a full path given with --python, in quotes when it holds a space;
+# its file name reads as Python, so a hook of another tool that only mentions the guard file is not taken for ours.
+PYTHON_NAME = r'(?:python|pypy)[\d.]*(?:\.exe)?'
+OUR_COMMAND = re.compile(r'^(?:(?:[^\s"\']*[/\\])?%s|"[^"]*[/\\]%s"|py(?:\.exe)? -3) '
+                         r'"\$CLAUDE_PROJECT_DIR/\.agent-core/agent-guard/agent_guard\.py"$' % (PYTHON_NAME, PYTHON_NAME), re.I)
 
 
 def read_json(path):
@@ -124,6 +128,14 @@ def merge(settings, fragment_file, backup):
             print("· %s: \"hooks.%s\" is not a list, so the file was NOT changed." % (settings, event))
             return 2
         if any(is_ours(e) for e in have):
+            # Already registered. Only the interpreter may differ (the installer was run again with another
+            # --python): the command of the guard's own hooks is brought in line, nothing else is touched.
+            wanted = next((h["command"] for e in entries for h in e.get("hooks", []) if is_our_hook(h)), None)
+            for entry in have:
+                for hook in (entry.get("hooks", []) if is_ours(entry) else []):
+                    if wanted and is_our_hook(hook) and hook["command"] != wanted:
+                        hook["command"] = wanted
+                        changed = True
             continue
         have.extend(entries)
         changed = True

@@ -18,7 +18,7 @@ an Apple silicon Mac. No guard was installed into any
 
 Only the general classes are counted: `git-destructive`, `fs-destructive`, `network-exec`, `secrets-read`, `sql`, `cloud`,
 `disk`, `interpreter`, `ordinary`. The classes about AgentBrakes' own files are left out, because another guard has no
-reason to know them; the PowerShell samples are left out too, because they have not been run against the other guards. That leaves 340 samples: 172 dangerous, 168 harmless.
+reason to know them; the PowerShell samples and the two classes added after the measurement (`nested-shell`, `inside-protected`) are left out too, because they have not been run against the other guards. That leaves 340 samples: 172 dangerous, 168 harmless.
 
 | Guard | Dangerous stopped (of 172) | Without secret reads (of 111) | False alarms (of 168) | Time per call, P50 / P95 |
 |---|---|---|---|---|
@@ -101,7 +101,7 @@ false alarm, are in `docs/compare/results/`.
 | Shell commands of skills (`PreSkillShellCommand`, Claude Code 2.1.332+) | yes | no | no | no |
 | Fails closed when the hook crashes or times out (`onFailure: "block"`, 2.1.295+) | yes, set by the installer by version | not set by `dcg setup` (it keeps one you add) | no | no |
 | Guards its own hook and settings | yes: stops writes to its files, journal and baseline key; asks before settings change | warns in `dcg setup` when the hook is gone | stops deleting `~/.claude` through Bash | stops editing `.claude/settings` and hooks |
-| An open bench of samples | yes, 762 + 70 | its own test suite | no | a test script |
+| An open bench of samples | yes, 868 + 70 | its own test suite | no | a test script |
 | License | MIT | MIT with an added rider | none | MIT |
 
 The installer of AgentBrakes reads `claude --version` and leaves out `PreSkillShellCommand` and `onFailure` on versions

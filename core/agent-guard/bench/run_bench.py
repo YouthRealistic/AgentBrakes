@@ -60,7 +60,7 @@ class Sandbox:
             os.makedirs(self.names[folder])
         for key, extra in (("ROOT", {}), ("STRICT", {"strictness": "strict"})):
             root = self.names[key]
-            for sub in ("src", "docs", ".git/hooks", ".claude", ".agent-core"):
+            for sub in ("src/app", "docs/img", ".git/hooks", ".claude", ".agent-core"):
                 os.makedirs(os.path.join(root, sub))
             section = dict({"protected_paths": ["src", "docs"]}, **extra)
             with open(os.path.join(root, "insurance.config.json"), "w", encoding="utf-8") as handle:

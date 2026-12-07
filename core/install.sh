@@ -2,6 +2,7 @@
 # Install AgentBrakes (commit gates and agent guard) into ANOTHER repository with one command:
 #
 #   bash install.sh /path/to/repository [--create-agent-settings] [--protect src,docs] [--approve]
+#                                        [--python /full/path/to/python3]
 #   bash install.sh /path/to/repository --dry-run      (show what would change, change nothing)
 #   bash install.sh /path/to/repository --uninstall    (take it out again; nothing is deleted for good)
 #
@@ -16,6 +17,10 @@
 #      them back. A file that is not plain JSON is never touched (the fragment is printed instead).
 #   --protect src,docs names the folders the agent must never delete (agent_guard.protected_paths), so the settings
 #   file does not have to be edited by hand.
+#   --python /full/path/to/python3 (or AGENT_CORE_PYTHON=...) names the interpreter the agent hook starts, for a
+#   machine where the `python3` the agent finds is not the one that works. Without it the hook names the first of
+#   python3, python, py -3 that starts here, as before. Only the hook of the agent guard uses the path; the commit
+#   gates pick their interpreter each time they run.
 # Running it again is safe. Needs: git, bash, Python 3 as python3, python or py -3 (standard library only).
 # No network, no packages.
 set -euo pipefail
@@ -26,6 +31,7 @@ CREATE_SETTINGS=0
 APPROVE_FLAG=""
 MODE=install
 PROTECT=""
+HOOK_PYTHON="${AGENT_CORE_PYTHON:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --create-agent-settings) CREATE_SETTINGS=1 ;;
@@ -33,6 +39,10 @@ while [ $# -gt 0 ]; do
     --dry-run) MODE=dry-run ;;
     --uninstall) MODE=uninstall ;;
     --protect=*) PROTECT="${1#--protect=}" ;;
+    --python=*) HOOK_PYTHON="${1#--python=}" ;;
+    --python)
+      [ $# -gt 1 ] || { echo "✗ --python needs the full path of an interpreter, for example: --python /usr/local/bin/python3.12" >&2; exit 2; }
+      HOOK_PYTHON="$2"; shift ;;
     --protect)
       [ $# -gt 1 ] || { echo "✗ --protect needs folder names, for example: --protect src,docs" >&2; exit 2; }
       PROTECT="$2"; shift ;;
@@ -41,7 +51,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ -z "$TARGET_ARG" ] || [ ! -d "$TARGET_ARG" ]; then
-  echo "Usage: bash install.sh /path/to/repository [--create-agent-settings] [--protect src,docs] [--approve] [--dry-run] [--uninstall]" >&2
+  echo "Usage: bash install.sh /path/to/repository [--create-agent-settings] [--protect src,docs] [--approve] [--python /full/path/to/python3] [--dry-run] [--uninstall]" >&2
   exit 2
 fi
 for NAME in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
@@ -55,6 +65,31 @@ TARGET="$(git -C "$TARGET_ARG" rev-parse --show-toplevel 2>/dev/null)" || {
 . "$SRC/insurance/gates/python.sh"
 pick_python || { echo "✗ Python 3 is required: none of python3, python, py -3 starts" >&2; exit 2; }
 PYTHON_COMMAND="${PY[*]}"
+# An interpreter named by its full path, for the hook command only. It is tried by starting it, like the others. Its
+# file name must read as Python (python3, python3.12, pypy3, python.exe): that is how --uninstall later tells the
+# guard's own hook from somebody else's.
+if [ -n "$HOOK_PYTHON" ] && [ "$MODE" != uninstall ]; then
+  HOOK_PYTHON="${HOOK_PYTHON//\\//}"
+  case "$HOOK_PYTHON" in
+    /*|[A-Za-z]:/*) ;;
+    *) echo "✗ --python needs the FULL path of the interpreter (for example /usr/local/bin/python3.12), got: $HOOK_PYTHON" >&2; exit 2 ;;
+  esac
+  case "$HOOK_PYTHON" in
+    *[\"\'\$\`]*) echo "✗ --python: the path must not hold a quote, a dollar sign or a backtick: $HOOK_PYTHON" >&2; exit 2 ;;
+  esac
+  HOOK_PYTHON_NAME="$(basename "$HOOK_PYTHON" | tr '[:upper:]' '[:lower:]')"
+  if ! [[ "$HOOK_PYTHON_NAME" =~ ^(python|pypy)[0-9.]*(\.exe)?$ ]]; then
+    echo "✗ --python: the file name must be python, python3, python3.12, pypy3 or the like, got: $HOOK_PYTHON_NAME" >&2; exit 2
+  fi
+  if ! "$HOOK_PYTHON" -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then
+    echo "✗ --python: $HOOK_PYTHON does not start as Python 3" >&2; exit 2
+  fi
+  case "$HOOK_PYTHON" in
+    *[[:space:]]*) PYTHON_COMMAND="\"$HOOK_PYTHON\"" ;;
+    *) PYTHON_COMMAND="$HOOK_PYTHON" ;;
+  esac
+  echo "· the agent hook will start this interpreter: $HOOK_PYTHON"
+fi
 COMMON="$(git -C "$TARGET" rev-parse --path-format=absolute --git-common-dir)"
 SETTINGS="$TARGET/.claude/settings.json"
 SETTINGS_BACKUP="$COMMON/agent-core-settings.before-install.json"
@@ -161,7 +196,7 @@ fi
 # 3. The fragment for the agent settings.
 # One source for the fragment: the file that travels with the guard.
 # The hook command in the file says `python3`; the command written here names the interpreter that really starts on
-# this machine (python3, python or py -3).
+# this machine (python3, python or py -3), or the one given with --python.
 # Two features of the fragment need a recent Claude Code: "onFailure" (2.1.295) and the PreSkillShellCommand event
 # (2.1.332; an older version warns about an unknown event at every start). They are kept only for a version that has
 # them. The version comes from `claude --version`, or from AGENT_CORE_CLAUDE_VERSION when that is set.

@@ -12,6 +12,7 @@ Each check prints a check mark or a cross; the exit code is 1 if any cross appea
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,7 +55,7 @@ def all_files(root):
 def main():
     installer = os.path.join(HERE, "install.sh")
     with tempfile.TemporaryDirectory() as base:
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "AGENT_CORE_PYTHON"}
         config = os.path.join(base, "gitconfig")
         with open(config, "w") as handle:
             handle.write("[user]\n\tname = selftest\n\temail = selftest@example.com\n")
@@ -164,6 +165,57 @@ def main():
         report(open(settings_s, encoding="utf-8").read() == odd and "NOT changed" in done.stdout and "PreToolUse" in done.stdout,
                "planted fault: a settings file that is not plain JSON is left as it is and the fragment is printed",
                done.stdout + done.stderr)
+        # --python: the hook names an interpreter by its full path; the installer finds its own hook again whatever
+        # the path is (a second run changes only the interpreter, --uninstall takes the hook out).
+        explicit = sys.executable.replace("\\", "/")
+        repo_y = os.path.join(base, "repo-python")
+        os.makedirs(os.path.join(repo_y, ".claude"))
+        subprocess.run(["git", "init", "-q", repo_y], env=env, capture_output=True)
+        settings_y = os.path.join(repo_y, ".claude", "settings.json")
+        with open(settings_y, "w", encoding="utf-8") as handle:
+            handle.write(theirs)
+
+        def guard_commands():
+            with open(settings_y, encoding="utf-8") as handle:
+                hooks = json.load(handle).get("hooks", {})
+            return [h["command"] for entries in hooks.values() for e in entries for h in e["hooks"] if "agent_guard.py" in h["command"]]
+
+        named = bool(re.fullmatch(r"(python|pypy)[\d.]*(\.exe)?", os.path.basename(explicit).lower()))
+        if not named:
+            print("· skipped: --python checks (this interpreter's file name does not read as Python: %s)" % explicit)
+        else:
+            done = subprocess.run([BASH, installer, repo_y, "--approve", "--create-agent-settings", "--python", explicit],
+                                  capture_output=True, text=True, env=env)
+            first = guard_commands()
+            quoted = '"%s"' % explicit if " " in explicit else explicit
+            report(done.returncode == 0 and first and all(c.startswith(quoted + " ") for c in first),
+                   "--python writes the full path of the interpreter into the hook command", done.stdout + done.stderr + json.dumps(first))
+            import install_settings
+            report(all(install_settings.is_our_hook({"command": c}) for c in first)
+                   and not re.match(r'^(python3?|py -3)(\.exe)? "', first[0] if first else ""),
+                   "planted fault: the old pattern (python3, python, py -3 only) does not know a hook with a full path, "
+                   "the new one does", json.dumps(first))
+            report(not install_settings.is_our_hook({"command": 'other-tool --wrap "$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py"'})
+                   and not install_settings.is_our_hook({"command": '/opt/tools/runner "$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py"'}),
+                   "a hook of another tool that only mentions the guard file is not taken for the guard's own")
+            done = subprocess.run([BASH, installer, repo_y, "--approve", "--create-agent-settings"], capture_output=True,
+                                  text=True, env=env)
+            second = guard_commands()
+            report(len(second) == len(first) and second and not any(c.startswith(quoted + " ") for c in second),
+                   "a second run without --python changes the interpreter of the same hooks and adds no second copy",
+                   done.stdout + done.stderr + json.dumps(second))
+            subprocess.run([BASH, installer, repo_y, "--approve", "--create-agent-settings"], capture_output=True, text=True,
+                           env=dict(env, AGENT_CORE_PYTHON=explicit))
+            report(guard_commands() == first, "AGENT_CORE_PYTHON names the interpreter like --python", json.dumps(guard_commands()))
+            done = subprocess.run([BASH, installer, repo_y, "--uninstall"], capture_output=True, text=True, env=env)
+            report(open(settings_y, encoding="utf-8").read() == theirs,
+                   "--uninstall takes out a hook with a full path and gives the settings file back", done.stdout + done.stderr)
+        for bad, why in (("python3", "FULL path"), (os.path.join(base, "no-such", "python3"), "does not start"),
+                         ("/bin/sh", "file name must be")):
+            done = subprocess.run([BASH, installer, repo_y, "--approve", "--python", bad], capture_output=True, text=True, env=env)
+            report(done.returncode == 2 and why in done.stderr and not os.path.exists(os.path.join(repo_y, ".agent-core")),
+                   "planted fault: --python is refused before anything is installed (%s)" % why,
+                   done.stdout + done.stderr)
         # --protect names the folders without editing the settings file by hand, and the result is approved.
         repo_p = os.path.join(base, "repo-protect")
         subprocess.run(["git", "init", "-q", repo_p], env=env, capture_output=True)
