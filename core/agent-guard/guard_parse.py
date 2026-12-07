@@ -381,4 +381,6 @@ def restore_escapes(token):
 
 def is_remote_rsync_place(word):
     """`host:path`, `user@host:path` or `rsync://...`; a drive letter (`C:\\x`, `C:/x`) is one letter, so it is local."""
+    if re.search(r"[$`~{}]", word):
+        return False  # a word the shell still expands (`${X:-dir}`) is not taken for a machine name
     return word.startswith("rsync://") or bool(re.match(r"^(?:[^/\\:@]+@)?[^/\\:@]{2,}:", word))

@@ -9,7 +9,7 @@ import glob
 import os
 import re
 
-from guard_parse import SHELLS, command_name, fold, gpath, is_git, segments, strip_wrappers, to_fs, to_guard, words
+from guard_parse import SHELLS, command_name, is_remote_rsync_place, fold, gpath, is_git, segments, strip_wrappers, to_fs, to_guard, words
 
 # Commands that only read, print or move a file: a mention of a script or a flag in their words is not a run.
 NOT_RUNNING = ("grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more", "head", "tail", "nl", "tac", "bat", "wc",
@@ -156,6 +156,8 @@ def copy_findings(g, core, base):
                 re.search(r"[*?\[]", token) and fnmatch.fnmatchcase("secret_scan.py", gpath.basename(token))
                 and ("checks" in token or "insurance" in token)):
             return "the secret scan copied, linked or moved to another name"
+        if is_remote_rsync_place(token):
+            continue  # `host:path` is on another machine: there is no file here to look into
         path = g.resolve(token, base)
         folder = gpath.basename(token.rstrip("/"))
         holds = False
