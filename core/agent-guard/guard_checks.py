@@ -175,6 +175,37 @@ def tar_folders(args):
     return out if "x" in modes or not modes else []
 
 
+def check_tar_removes(g, args, base):
+    """`tar -czf x.tgz --remove-files src`: tar deletes what it has packed, folders and all. Every word that is not an
+    option is looked at as a folder that goes, from the working folder and from each `-C` folder."""
+    if not any(re.fullmatch(r"--rem(o(v(e(-(f(i(l(e(s)?)?)?)?)?)?)?)?)?", token) for token in args):
+        return
+    g.folder_rules_used = True
+    folders, members, i = [None], [], 0
+    while i < len(args):  # the folders of `-C` (by their place, not by their text) and the words that are packed
+        token = args[i]
+        if token in ("-C", "--directory", "--cd") and i + 1 < len(args):
+            folders.append(args[i + 1])
+            i += 1
+        elif token.startswith(("--directory=", "--cd=")) or re.match(r"-C.", token):
+            folders.append(token.split("=", 1)[1] if token.startswith("--") else token[2:])
+        elif not token.startswith("-"):
+            members.append(token)
+        i += 1
+    inside = None
+    for member in members:
+        for folder in folders:
+            place = base if folder is None else g.resolve(folder, base)
+            path = g.resolve(member, place)
+            if path is not None and g.is_protected(path):
+                g.add("AG-FS-RM-PROTECTED", "tar --remove-files %s" % member)
+                return
+            if path is not None and g.part_of_protected(path):
+                inside = inside or member  # kept: a later member may be a whole protected folder
+    if inside:
+        g.add("AG-FS-RM-INSIDE-PROTECTED", "tar --remove-files %s" % inside)
+
+
 def written_tokens(name, args, seg):
     """The command-line words that name files this command writes, deletes, moves or re-modes."""
     pos = positional(args)
@@ -605,6 +636,8 @@ def check_segment(g, seg, base):
     check_secret_reads(g, name, args, base)
     check_git_extra(g, seg, base)
     check_disk(g, name, args, base)
+    if name in ("tar", "bsdtar", "gtar"):
+        check_tar_removes(g, args, base)
     if name == "find":
         check_find(g, args, base)
     elif name == "xargs":

@@ -19,14 +19,15 @@
 - Bash: curl `-c`, `-D`, `--output-dir` and wget `-P`, `-a`, `--directory-prefix` name what is written; wget `-E`
   takes no value. tar is read in the old style (`tar xfC a.tar dir`), in bundles (`-xC dir`), with `--dir` and
   `--one-top-level=dir`. An archive that is only made (`tar -czf x.tgz -C .git/hooks .`) was refused; it passes now.
-  `sh -c -- "text"` and `sh -c - "text"` are read.
+  `sh -c -- "text"` and `sh -c - "text"` are read, also behind `-euo pipefail`. `tar --remove-files` on a protected
+  folder, or on a folder inside one, is stopped like `rm -r` of it.
 - The installer can name the interpreter of the agent hook by its full path: `--python /full/path/to/python3` or
   `AGENT_CORE_PYTHON`, for a machine where the agent finds another Python than you do. Without it nothing changes.
   `--uninstall` and a second run find the guard's own hook whatever the path is; before, a hook with a full path was
   left in the settings file.
 - Not closed, and said so in `THREAT_MODEL.md`: what is inside an archive unpacked into the project root, and
   spellings of another shell's options that are not listed.
-- Bench: 868 samples (504 to stop, 364 to pass). The new samples that are not PowerShell are in two classes of their
+- Bench: 879 samples (511 to stop, 368 to pass). The new samples that are not PowerShell are in two classes of their
   own, `nested-shell` and `inside-protected`, so the comparison with other guards still stands on the 340 samples it
   was measured on.
 

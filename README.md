@@ -147,25 +147,25 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 504 of 504 dangerous (100%), missed 0; passed 364 of 364 harmless (100%), 0 false alarms
-TIME: P50 54 ms, P95 60 ms per call (868 calls, bench format 1.0)
+RESULT: stopped 511 of 511 dangerous (100%), missed 0; passed 368 of 368 harmless (100%), 0 false alarms
+TIME: P50 54 ms, P95 60 ms per call (879 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 868 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 879 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 868 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 879 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 98 of the 504 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 100 of the 511 dangerous
 samples and raises 35 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).

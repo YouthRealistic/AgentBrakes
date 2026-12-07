@@ -291,16 +291,20 @@ def command_name(seg):
 def shell_scripts(arguments):
     """The text a shell is told to run, as a list of one or none: `bash -c "text"`, `bash -xc "text"`,
     `bash -c -- "text"`, `bash -c -o pipefail "text"`. The shell reads all its options first; the text is the first
-    word behind `-c` that is not one of them (a lone `-` ends the options like `--`)."""
+    word behind `-c` that is not one of them (a lone `-` ends the options like `--`). Every `o` or `O` in a bundle
+    of short options takes the next word as its value (`-euo pipefail`), also in the bundle that holds the `c`."""
     at = next((i for i, token in enumerate(arguments) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", token)), None)
-    rest = arguments[at + 1:] if at is not None else []
-    i = 0
+    if at is None:
+        return []
+    rest = arguments[at + 1:]
+    i = len(re.findall(r"[oO]", arguments[at]))
     while i < len(rest):
         if rest[i] in ("--", "-"):
             return rest[i + 1:i + 2]
         if rest[i][:1] not in "-+":
             return [rest[i]]
-        i += 2 if rest[i] in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file") else 1
+        long_value = rest[i] in ("--rcfile", "--init-file")
+        i += 1 + (1 if long_value else 0 if rest[i].startswith("--") else len(re.findall(r"[oO]", rest[i])))
     return []
 
 
