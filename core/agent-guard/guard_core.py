@@ -12,6 +12,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import guard_checks  # noqa: E402
+from guard_parse import is_remote_rsync_place  # noqa: E402
 import guard_insurance  # noqa: E402
 import guard_log  # noqa: E402
 from guard_files import (DEFAULT_CHECK_CONFIGS, DEFAULT_SECRET_FILES, FILE_TOOLS, SECRET_FILES_ALLOW,  # noqa: E402
@@ -383,7 +384,7 @@ class Guard:
             return
         self.folder_rules_used = True
         dest = places[-1]
-        if dest.startswith("rsync://") or re.match(r"^[^/]*:", dest):
+        if is_remote_rsync_place(dest):
             return  # another machine
         path = self.resolve(dest.rstrip("/") or "/", base)
         if path is not None and self.is_protected(path):

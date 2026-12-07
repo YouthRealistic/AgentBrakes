@@ -377,3 +377,8 @@ def restore_escapes(token):
     for marker, char in ESCAPED_BACK.items():
         token = token.replace(marker, char)
     return token
+
+
+def is_remote_rsync_place(word):
+    """`host:path`, `user@host:path` or `rsync://...`; a drive letter (`C:\\x`, `C:/x`) is one letter, so it is local."""
+    return word.startswith("rsync://") or bool(re.match(r"^(?:[^/\\:@]+@)?[^/\\:@]{2,}:", word))

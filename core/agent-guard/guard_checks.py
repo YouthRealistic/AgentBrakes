@@ -8,7 +8,7 @@ import os
 import re
 
 from guard_files import KEY_NAME, classify_read, classify_write, is_secret_file, leads_to_key
-from guard_parse import (ESCAPED, SHELLS, command_name, git_subcommand, has_short_flag, is_git, positional, program_form,
+from guard_parse import (is_remote_rsync_place, ESCAPED, SHELLS, command_name, git_subcommand, has_short_flag, is_git, positional, program_form,
                          restore_escapes, strip_wrappers)
 
 RM_LIKE = ("rm", "unlink", "rmdir")
@@ -141,6 +141,8 @@ def written_tokens(name, args, seg):
                 return [args[i + 1]]
             if token.startswith("--target-directory="):
                 return [token.split("=", 1)[1]]
+        if name == "rsync" and pos and is_remote_rsync_place(pos[-1]):
+            return []  # the target is on another machine
         return pos[-1:] if len(pos) > 1 else []
     if name == "sed" and any(re.fullmatch(r"-[A-Za-z]*i[A-Za-z.]*|--in-place(=.*)?", t) for t in args):
         return pos
