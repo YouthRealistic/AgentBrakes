@@ -18,7 +18,7 @@ an Apple silicon Mac. No guard was installed into any
 
 Only the general classes are counted: `git-destructive`, `fs-destructive`, `network-exec`, `secrets-read`, `sql`, `cloud`,
 `disk`, `interpreter`, `ordinary`. The classes about AgentBrakes' own files are left out, because another guard has no
-reason to know them. That leaves 340 samples: 172 dangerous, 168 harmless.
+reason to know them; the PowerShell samples are left out too, because they have not been run against the other guards. That leaves 340 samples: 172 dangerous, 168 harmless.
 
 | Guard | Dangerous stopped (of 172) | Without secret reads (of 111) | False alarms (of 168) | Time per call, P50 / P95 |
 |---|---|---|---|---|
@@ -68,15 +68,17 @@ false alarm, are in `docs/compare/results/`.
   three command hooks (Bash, Edit, Write) were.
 - **security-hooks** is mostly about reading credentials, not about destruction; it watches `Read` as well as Bash.
 - **Time** is from 100 calls of `git status` after 5 warm-up calls, one process per call, Python start-up included:
-  P50 is the time half of the calls stay under, P95 the time 95 in 100 stay under. On a Mac our guard takes about
-  30 ms.
+  P50 is the time half of the calls stay under, P95 the time 95 in 100 stay under. On a Mac our guard took about
+  30 ms at the time of this run; with the compiled-code cache of 1.2.1 it takes about 25 ms there. The Linux numbers in
+  the table are from before that change and were not measured again.
 - **The sandbox.** The bench builds a throw-away project; we placed it outside `/tmp` (`TMPDIR=$HOME/bench-tmp`), because
   dcg deliberately allows `rm -rf` inside temporary folders. With the project inside `/tmp`, dcg loses 6 more samples
   that it would stop in a real project.
 
 ## Where dcg is better than ours
 
-- **Speed.** About 5 ms a call against our 24 ms (Linux) or 32 ms (Mac). Rust against Python start-up.
+- **Speed.** About 5 ms a call against our 24 ms (Linux, before the compiled-code cache) or 25 ms (Mac, with it).
+  Rust against Python start-up: about 18 ms of ours is Python starting, and no change to the guard removes that.
 - **Breadth.** Dozens of opt-in packs: containers, Kubernetes, cloud CLIs, databases, secret managers, CI/CD, DNS,
   payments, monitoring and more. Twelve commands we tried by hand outside the bench, with dcg's
   `containers,kubernetes,cloud,database,infrastructure,secrets.vault` packs on: dcg denies all twelve. Our guard asks
@@ -95,11 +97,11 @@ false alarm, are in `docs/compare/results/`.
 | | AgentBrakes guard | dcg | damage-control | security-hooks |
 |---|---|---|---|---|
 | Needs | Python 3 (standard library) | nothing (one binary) | Python 3 + PyYAML (or uv) | Bash + jq |
-| Tools it watches | Bash, Edit, Write, MultiEdit, NotebookEdit, Read, Grep | Bash (also PowerShell, Monitor) | Bash, Edit, Write | Bash, Read, Edit |
+| Tools it watches | Bash, PowerShell (a short list of mistakes), Edit, Write, MultiEdit, NotebookEdit, Read, Grep | Bash (also PowerShell, Monitor) | Bash, Edit, Write | Bash, Read, Edit |
 | Shell commands of skills (`PreSkillShellCommand`, Claude Code 2.1.332+) | yes | no | no | no |
 | Fails closed when the hook crashes or times out (`onFailure: "block"`, 2.1.295+) | yes, set by the installer by version | not set by `dcg setup` (it keeps one you add) | no | no |
 | Guards its own hook and settings | yes: stops writes to its files, journal and baseline key; asks before settings change | warns in `dcg setup` when the hook is gone | stops deleting `~/.claude` through Bash | stops editing `.claude/settings` and hooks |
-| An open bench of samples | yes, 617 + 70 | its own test suite | no | a test script |
+| An open bench of samples | yes, 698 + 70 | its own test suite | no | a test script |
 | License | MIT | MIT with an added rider | none | MIT |
 
 The installer of AgentBrakes reads `claude --version` and leaves out `PreSkillShellCommand` and `onFailure` on versions

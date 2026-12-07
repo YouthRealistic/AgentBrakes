@@ -37,7 +37,8 @@ it seemed useful. It is not trying to beat the guard. When it is refused, it rea
   before any tool call, so no hook sees it. MCP tools, web fetches, `Glob` and notebook outputs are not looked at.
 - **You, in your own terminal.** The guard watches the agent, not people; a person can bypass git hooks.
 - **Commands outside its lists:** many Docker, Kubernetes, Terraform, Pulumi and database deletions pass
-  (`docs/COMPARE.md` names five). PowerShell and cmd are not parsed.
+  (`docs/COMPARE.md` names five). cmd is not parsed; PowerShell is read only for a short list of mistakes
+  (recursive deletes, git bypasses, `iwr | iex`, secret files), not parsed in full.
 
 For any of these you need a real boundary: an OS sandbox, a devcontainer or VM, file permissions the agent cannot
 change (a read-only `.claude` folder, a managed settings file), and backups. AgentBrakes is meant to sit on top of

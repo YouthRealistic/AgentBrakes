@@ -81,7 +81,7 @@ if [ "$MODE" = uninstall ]; then
       echo "· $HOOK is not ours: left as it is"
     fi
   done
-  for ITEM in "$TARGET/.agent-core" "$TARGET/insurance.config.json" "$COMMON"/insurance*; do
+  for ITEM in "$TARGET/.agent-core" "$TARGET/insurance.config.json" "$COMMON"/insurance* "$COMMON/agent-guard.pycache"; do
     [ -e "$ITEM" ] || continue
     mv "$ITEM" "$KEEP/"; MOVED=1
     echo "✓ moved aside: $ITEM"

@@ -1,6 +1,27 @@
 # Changelog
 
-## 1.2.0 (not released yet)
+## 1.2.1 (not released yet)
+
+- The guard reads the PowerShell tool. Until now a PowerShell command passed unread. It now stops, with the same rule
+  identifiers as for Bash: a recursive `Remove-Item` of a protected folder, the project or the home folder; git told
+  to skip its gates (`--no-verify`, `$env:HUSKY = 0`) or to destroy work; a download run unread (`iwr ... | iex`,
+  `iex (irm ...)`); and it asks before `Get-Content .env`, a printed secret variable, and
+  `Set-ExecutionPolicy Bypass` for the user or the machine (new rule `AG-PS-EXECUTION-POLICY`). It is a reader for a
+  short list of mistakes, not a PowerShell parser, and it has not been run on Windows itself yet.
+- The hook is registered for the PowerShell tool (`Bash|PowerShell|Edit|...`). An existing install keeps its old
+  matcher until the installer is run again.
+- Bench: 79 new PowerShell samples (49 to stop, 30 to pass); the old code missed all 49. Seven of them came from an
+  automated security review of the first version: `-WhatIf:$false`, git after `Set-Location`, a backtick inside a
+  switch, curly quotes, `GIT` in capitals.
+- Faster: about 37 ms to 25 ms for one call on a Mac (63 to 54 ms as the bench measures it, through `bash -c`). Most
+  of a call went into compiling the guard's own modules again; their compiled form is now kept in
+  `.git/agent-guard.pycache`, a folder the agent may not write to. A compiled file planted next to the sources is no
+  longer loaded at all. About 18 ms of what is left is Python starting. `AGENT_GUARD_NO_CACHE=1` switches the cache off.
+  A folder of that name is protected wherever it lies, only a real `.git` folder is used (not a link, not the file of a
+  `git worktree` copy), and a kept file is always compared with its source: three points from an automated security
+  review of the first version.
+
+## 1.2.0
 
 - Install the guard as a Claude Code plugin: `/plugin marketplace add YouthRealistic/AgentBrakes`, then
   `/plugin install agentbrakes@agentbrakes`. The plugin is the guard only; the commit gates still come from the installer.

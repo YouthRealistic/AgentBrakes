@@ -9,8 +9,6 @@ import os
 import re
 import sys
 
-sys.dont_write_bytecode = True
-
 import guard_checks  # noqa: E402
 from guard_parse import is_remote_rsync_place  # noqa: E402
 import guard_insurance  # noqa: E402
@@ -30,6 +28,7 @@ HOME_FOLDERS = (".ssh", ".gnupg", ".claude", "Library", "Documents", "Desktop", 
 # known shape near one second on a Mac. Long text for a file belongs in the Write tool, which this limit does not touch.
 MAX_COMMAND_CHARS = 50000
 MAX_HEREDOCS = 100  # here-documents in one command; each one that never ends is searched for to the end of the text
+SHELL_TOOLS = ("Bash", "PowerShell")
 HOOK_DISABLE_VARIABLES = ("HUSKY", "LEFTHOOK")  # `NAME=0` in front of git turns the hook runner off
 DEFAULTS = {
     "protected_paths": [],
@@ -635,7 +634,10 @@ class Guard:
                 re.search(r"(^|[\s;&|(/])git(\.exe)?\s", text, re.I) and not printed_only(text):
             self.add("AG-BYPASS-HOOKRUNNER", "HUSKY=0")
 
-    def check_bash(self, command):
+    def check_bash(self, command, base=False):
+        """`base`: the folder the command runs in when it is not the folder of the session (a PowerShell command that
+        stepped elsewhere first); None when that folder is unknown."""
+        base = self.cwd if base is False else base
         if len(command) > MAX_COMMAND_CHARS:
             self.add("AG-INPUT-TOO-LONG", "%d characters, the limit is %d" % (len(command), MAX_COMMAND_CHARS))
             return
@@ -644,9 +646,9 @@ class Guard:
             self.add("AG-INPUT-TOO-LONG", "%d here-documents, the limit is %d" % (heredocs, MAX_HEREDOCS))
             return
         plain = protect_escapes(strip_heredocs(command)).replace("\n", " ; ")  # shlex treats a newline as a space
-        self.safely(self.walk, plain, self.cwd)
+        self.safely(self.walk, plain, base)
         for name, code in interpreter_heredocs(command):
-            self.safely(guard_checks.check_interpreter_code, self, name, code, self.cwd)
+            self.safely(guard_checks.check_interpreter_code, self, name, code, base)
         self.safely(guard_insurance.check_gate_env, self)
         self.safely(guard_insurance.check_scan_text, self, plain)
         self.safely(self.check_download_pipe, plain)
@@ -681,7 +683,7 @@ def printed_only(text):
 
 
 def input_text(tool, tool_input):
-    if tool == "Bash":
+    if tool in SHELL_TOOLS:
         return tool_input.get("command") or ""
     if tool == "Grep":
         return " ".join("%s=%s" % (k, tool_input[k]) for k in ("path", "glob") if isinstance(tool_input.get(k), str))
@@ -724,13 +726,16 @@ def run(event, record=True):
     if not isinstance(tool_input, dict):
         tool_input = {}
     tool = event.get("tool_name") or ("Bash" if tool_input.get("command") else "")
-    if tool != "Bash" and tool not in FILE_TOOLS:
+    if tool not in SHELL_TOOLS and tool not in FILE_TOOLS:
         return None
-    if tool == "Bash" and not (tool_input.get("command") or "").strip():
+    if tool in SHELL_TOOLS and not (isinstance(tool_input.get("command"), str) and tool_input["command"].strip()):
         return None
     guard = Guard(event.get("cwd") or os.getcwd(), project_folder())
     if tool == "Bash":
         guard.check_bash(tool_input["command"])
+    elif tool == "PowerShell":
+        import guard_powershell  # only a PowerShell call pays for loading it
+        guard_powershell.check_powershell(guard, tool_input["command"], MAX_COMMAND_CHARS)
     else:
         guard.safely(check_file_tool, guard, tool, tool_input, guard.cwd)
     return finish(guard, tool, input_text(tool, tool_input), record)

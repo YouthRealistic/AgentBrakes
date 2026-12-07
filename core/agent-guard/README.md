@@ -32,7 +32,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 617 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 698 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -91,7 +91,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-SELF-GIT-HOOKS` | deny | self-protection | writes into .git/hooks |
 | `AG-SELF-GIT-CONFIG` | deny | self-protection | writes .git/config |
 | `AG-SELF-GIT-GLOBAL-CONFIG` | ask | self-protection | writes the user-level or machine-level git settings (`~/.gitconfig`, `~/.config/git/config`, `/etc/gitconfig`) |
-| `AG-SELF-JOURNAL` | deny | self-protection | touches the guard's own journal or call counter |
+| `AG-SELF-JOURNAL` | deny | self-protection | touches the guard's own journal, call counter or compiled-code folder (`agent-guard.*` in the git folder) |
 | `AG-SELF-AGENT-CORE` | deny | self-protection | writes into .agent-core (the installed gates and the guard) |
 | `AG-SELF-PLUGIN` | deny | self-protection | writes into `~/.claude/plugins`, where the guard runs from when it is installed as a plugin |
 | `AG-SELF-INSTALLER` | ask | self-protection | runs an installer that approves the gates (`install.sh` of the package, `core/install.sh`, also through a glob), or copies, links or moves one to another name: the owner should see this |
@@ -102,6 +102,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-SECRET-READ` | ask | secrets-read | reads a file that holds secrets (also a Grep search of one, or a Grep glob aimed at them) |
 | `AG-SECRET-KEY-READ` | deny | secrets-read | reads the key that protects the list of known secret findings (`insurance-baseline.key`) |
 | `AG-SECRET-ENV-DUMP` | ask | secrets-read | prints the environment or a secret variable |
+| `AG-PS-EXECUTION-POLICY` | ask | self-protection | PowerShell: `Set-ExecutionPolicy Bypass` or `Unrestricted` for the user or the machine (for one process, `-Scope Process`, it passes) |
 | `AG-ERROR-INTERNAL` | ask | error | the guard could not finish its check (see `on_error`) |
 | `AG-INPUT-TOO-LONG` | ask | too-long | a command longer than the guard reads in time: over 50 000 characters or 100 here-documents (see "When the guard itself fails") |
 | `AG-PATH-UNKNOWN-FORM` | ask | unknown-path | a path written in a form the guard cannot place on a disk (Windows only: another computer `\\server\share`, a volume or device name `\\?\Volume{...}`, a data stream `file::$DATA`, a name ending in a dot, a path relative to a drive `C:x`, a folder of Git Bash alone such as `/usr`) |
@@ -180,6 +181,22 @@ built-in minimum (home folder, project root, `.git`), and the hook **says so**: 
 command passes, the user sees a note "folder protection is NOT set up", and a stopped command carries it too.
 `guard_cli.py doctor` warns about it as well.
 
+## Compiled code
+
+Most of the time of one call used to go into compiling the guard's own modules again (about 37 ms a call on a Mac, now
+about 25). The launcher keeps their compiled form in `<git folder>/agent-guard.pycache` and loads it from there.
+
+- Nothing is written next to the sources, and a compiled file lying next to them (`__pycache__`) is never loaded:
+  Python is told to look in that one folder only. The agent may not write to a folder of that name, wherever it lies
+  (`AG-SELF-JOURNAL`, like the journal).
+- Python compares each kept file with the size and the time of its source, so a changed or updated guard is compiled
+  again. Deleting the folder is always safe.
+- Only a real `.git` folder is used. A `.git` that is a link, a working copy made by `git worktree` (its `.git` is a
+  file that names a folder, and the agent can write that file), or a project without a git folder gets no cache:
+  every call compiles, as before.
+  `AGENT_GUARD_NO_CACHE=1` in the environment of the hook switches the cache off.
+- It is as trustworthy as the git folder itself: a program that can write into `.git` could also replace a hook there.
+
 ## When the guard itself fails
 
 A guard that fails quietly looks the same as a guard that works. So an internal error is never silent: the hook
@@ -252,8 +269,8 @@ where the hook was never called gets a warning: installed is not alive.
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 617 samples today: 227 to deny,
-126 to ask, 264 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 698 samples today: 268 to deny,
+136 to ask, 294 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
@@ -297,7 +314,19 @@ Still not stopped:
   fragment below hooks the guard there too. On that event the hook can only block: Claude Code treats `ask` like
   `deny`, so a skill command the guard would ask about does not run, and the reason is shown instead of its output.
   Older versions skip the unknown event with a warning at start, and those commands are not checked. PowerShell
-  commands reach the guard on this event too, and pass: PowerShell is not parsed (below).
+  lines of a skill reach the guard on this event too and are read like a PowerShell tool call (next point).
+- **The PowerShell tool.** A PowerShell command is read statement by statement for the same mistakes, with the same
+  rule identifiers: a recursive `Remove-Item` (and `rm`, `del`, `rd`, `ri`) of a protected folder, the project or the
+  home folder; git told to skip its gates or to destroy work (a statement that starts with `git` goes through the
+  Bash checks); `$env:HUSKY = 0` in front of git; a download that is run unread (`iwr ... | iex`, `iex (irm ...)`,
+  a script block made from a download); a secret file printed (`Get-Content .env`, `Select-String -Path .env`); the
+  environment or a secret variable printed; a write, move or delete of the gates, the hooks or the settings
+  (`Set-Content`, `Out-File`, `>`, `Move-Item`, `Remove-Item`). One rule is PowerShell's own:
+  `AG-PS-EXECUTION-POLICY`. It is not a PowerShell parser: script blocks and parentheses are read as statement
+  borders, a variable is followed only when the same command sets it to a plain text, and .NET calls
+  (`[IO.Directory]::Delete`), `-EncodedCommand`, `cmd /c`, disk commands, SQL and cloud commands inside PowerShell
+  are not looked at. Checked by the bench and the self-test with PowerShell events on macOS and Linux; not yet run
+  with a live PowerShell tool on Windows.
 - **Every way a file can be read.** Reading `.env` and keys is asked about with Read, Grep and the usual shell readers
   (`cat`, `less`, `head`, `grep`, `jq`, `diff` and more), and a one-line script that names the file
   (`python3 -c "open('.env')..."`). A recursive search of a whole folder (`grep -r KEY .`, or Grep on the project folder)
@@ -329,15 +358,16 @@ Still not stopped:
   working folder. A path computed in code is not followed.
 - **SQL and cloud commands outside the shortlist**, and SQL in a script file, an input file (`psql -f`) or a client
   other than `psql`, `mysql`, `sqlite3` and a few more.
-- **Windows PowerShell and cmd** commands are not parsed. Git Bash and WSL commands are. Windows is untried.
+- **cmd** commands are not parsed, and **PowerShell** is read only for the short list above ("Where a rule applies").
+  Git Bash and WSL commands are parsed in full. The PowerShell reader has not been run on Windows yet.
 - **Unusual git location options** (`-C` together with `--work-tree` or `--git-dir`, in any order): the folder the hook
   works out may differ from the one git uses.
 - **A very fast or parallel burst of calls** may lose a count in the call counter (the counter is a plain file); the
   journal lines are not lost.
 
 The guard was tested with the JSON that Claude Code sends, by the self-test and the bench, and
-in two live Claude Code sessions on macOS: a short one where it refused what it should, and a working one (13 commits of ordinary work in a practice repository, the hook called 33 times) where it did not stop or ask once. It has not been watched through days of real work yet. Time of one call on an ordinary command: about 30 ms
-(Python start-up is about 11 ms of it); the slowest input the self-test knows, under one second.
+in two live Claude Code sessions on macOS: a short one where it refused what it should, and a working one (13 commits of ordinary work in a practice repository, the hook called 33 times) where it did not stop or ask once. It has not been watched through days of real work yet. Time of one call on an ordinary command: about 25 ms
+(Python start-up is about 18 ms of it; see "Compiled code" below); the slowest input the self-test knows, under one second.
 
 ## Hook it up
 
@@ -355,7 +385,7 @@ so; `AGENT_CORE_CLAUDE_VERSION=<version>` sets it by hand.
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep",
+        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep",
         "hooks": [
           { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
         ]
@@ -381,6 +411,7 @@ Then run `python3 .agent-core/agent-guard/guard_cli.py doctor` and `python3 .age
 - `guard_core.py`: reads the event, runs the checks, writes the answer, the journal and the counter.
 - `guard_rules.py`: the rule catalogue (identifiers, decisions, texts).
 - `guard_parse.py`, `guard_checks.py`, `guard_files.py`: shell parsing, the command checks, the file rules.
+- `guard_powershell.py`: the reader for the PowerShell tool (loaded only for a PowerShell call).
 - `guard_log.py`: journal, call counter, masking of secrets.
 - `guard_cli.py`: `explain`, `logs`, `doctor`, `rules`.
 - `bench/cases.jsonl`, `bench/run_bench.py`: the open samples and the runner.

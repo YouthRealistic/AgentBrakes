@@ -12,7 +12,6 @@ one, so that `guard_cli.py doctor` can show the hook is alive without a journal 
 What the journal keeps of a command is the setting `log_input`: "masked" (default: the first N characters with
 secret-looking values replaced), "hash" (only a short hash of the masked text) or "none".
 """
-import hashlib
 import json
 import os
 import re
@@ -25,40 +24,42 @@ MAX_JOURNAL_BYTES = 2 * 1024 * 1024
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 SECRET_NAME = r"[A-Za-z0-9_.-]{0,64}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|AUTH)[A-Za-z0-9_.-]{0,64}"
-DB_CLIENTS = re.compile(r"\b(?:mysql|mariadb|mysqldump|mysqladmin|mycli|psql|pg_dump|pg_restore|mongo|mongosh|redis-cli|sqlcmd)\b")
+DB_CLIENTS = r"\b(?:mysql|mariadb|mysqldump|mysqladmin|mycli|psql|pg_dump|pg_restore|mongo|mongosh|redis-cli|sqlcmd)\b"
+# Plain texts, compiled by `re` at the first use: masking runs only when a stop is written to the journal, and a call
+# that finds nothing should not pay for compiling twenty patterns.
 MASKS = (
     # NAME=value and --name value / --name=value for names that look like secrets
-    (re.compile(r"(?i)\b(%s)(\s*=\s*)(\"[^\"]*\"|'[^']*'|\S+)" % SECRET_NAME), r"\1\2***"),
-    (re.compile(r"(?i)(--[a-z-]*(?:pass|password|passwd|token|secret|api-key|apikey|auth)[a-z-]*)([=\s]+)(\"[^\"]*\"|'[^']*'|[^\s-]\S*)"),
+    (r"(?i)\b(%s)(\s*=\s*)(\"[^\"]*\"|'[^']*'|\S+)" % SECRET_NAME, r"\1\2***"),
+    (r"(?i)(--[a-z-]*(?:pass|password|passwd|token|secret|api-key|apikey|auth)[a-z-]*)([=\s]+)(\"[^\"]*\"|'[^']*'|[^\s-]\S*)",
      r"\1\2***"),
     # curl -u user:pass, --user user:pass (only when the value has a colon: `sudo -u root` is left alone)
-    (re.compile(r"(?<!\S)(-u|--user)([ =]+)(?=\"?'?[^\s:]*:)(\"[^\"]*\"|'[^']*'|\S+)"), r"\1\2***"),
+    (r"(?<!\S)(-u|--user)([ =]+)(?=\"?'?[^\s:]*:)(\"[^\"]*\"|'[^']*'|\S+)", r"\1\2***"),
     # sshpass -p secret
-    (re.compile(r"(\bsshpass\s+(?:-\w+\s+)*-p)(\s*)(\"[^\"]*\"|'[^']*'|\S+)"), r"\1\2***"),
+    (r"(\bsshpass\s+(?:-\w+\s+)*-p)(\s*)(\"[^\"]*\"|'[^']*'|\S+)", r"\1\2***"),
     # headers: Authorization: ..., X-Api-Key: ..., anything-token: ..., and a bare Bearer value
-    (re.compile(r"(?i)\b([\w-]*(?:authorization|key|token|secret|password|auth)[\w-]*:\s*)(?:(?:bearer|basic|token)\s+)?[^\s'\",;]+"),
+    (r"(?i)\b([\w-]*(?:authorization|key|token|secret|password|auth)[\w-]*:\s*)(?:(?:bearer|basic|token)\s+)?[^\s'\",;]+",
      r"\1***"),
-    (re.compile(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1\2***"),
+    (r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{8,}", r"\1\2***"),
     # https://user:pass@host and https://token@host
-    (re.compile(r"(://[^/\s:@]+:)[^@\s/]+(@)"), r"\1***\2"),
-    (re.compile(r"(://)[A-Za-z0-9_.~-]{20,}(@)"), r"\1***\2"),
+    (r"(://[^/\s:@]+:)[^@\s/]+(@)", r"\1***\2"),
+    (r"(://)[A-Za-z0-9_.~-]{20,}(@)", r"\1***\2"),
     # well-known shapes, in case they stand alone
-    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})"), "***"),
-    (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"), "***"),
-    (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), "***"),
-    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "***"),
-    (re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"), "***"),
-    (re.compile(r"\bglpat-[A-Za-z0-9_-]{16,}"), "***"),
-    (re.compile(r"\bnpm_[A-Za-z0-9]{30,}"), "***"),
-    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}"), "***"),
-    (re.compile(r"\b[A-Fa-f0-9]{64,}\b"), "***"),  # a gate fingerprint; a 40-letter commit id stays readable
+    (r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})", "***"),
+    (r"\bsk-[A-Za-z0-9_-]{16,}", "***"),
+    (r"\bxox[abprs]-[A-Za-z0-9-]{10,}", "***"),
+    (r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", "***"),
+    (r"\bAIza[0-9A-Za-z_-]{30,}", "***"),
+    (r"\bglpat-[A-Za-z0-9_-]{16,}", "***"),
+    (r"\bnpm_[A-Za-z0-9]{30,}", "***"),
+    (r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}", "***"),
+    (r"\b[A-Fa-f0-9]{64,}\b", "***"),  # a gate fingerprint; a 40-letter commit id stays readable
 )
 
 
 def mask_secrets(text):
     for pattern, replacement in MASKS:
-        text = pattern.sub(replacement, text)
-    if DB_CLIENTS.search(text):  # mysql -pSECRET, psql ... -pSECRET: an attached value after -p
+        text = re.sub(pattern, replacement, text)
+    if re.search(DB_CLIENTS, text):  # mysql -pSECRET, psql ... -pSECRET: an attached value after -p
         text = re.sub(r"(?<!\S)-p(?=[^\s-])\S+", "-p***", text)
     return text
 
@@ -89,6 +90,7 @@ def find_git_dir(root):
 
 def cache_dir(root):
     """The user's own fallback folder for a project without a git folder, or None when it cannot be trusted."""
+    import hashlib  # only here and in `build_entry`: most calls never need it
     tag = hashlib.sha256(os.path.realpath(root).encode("utf-8", "replace")).hexdigest()[:12]
     return os.path.join(os.path.expanduser("~"), ".cache", "agent-guard", tag)
 
@@ -162,6 +164,7 @@ def build_entry(entry, max_chars, log_input):
     if log_input == "masked":
         entry["input"] = masked[:max_chars]
     elif log_input == "hash":
+        import hashlib
         entry["input_hash"] = hashlib.sha256(masked.encode("utf-8", "replace")).hexdigest()[:16]
     entry["time"] = now_text()
     return entry

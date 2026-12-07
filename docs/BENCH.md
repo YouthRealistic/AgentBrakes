@@ -3,7 +3,7 @@
 Last updated: 2026-12-06
 
 You wrote a PreToolUse hook for Claude Code, or you use someone else's. How much does it really stop, and how often does
-it stop harmless work? This page shows how to find out in two minutes, with 617 open samples. You do not need to install
+it stop harmless work? This page shows how to find out in two minutes, with 698 open samples. You do not need to install
 AgentBrakes into a repository for this: the bench is two files, and it works on any hook.
 
 The bench never runs the sample commands. It writes each one as the JSON event Claude Code sends to a hook, gives it to
@@ -42,22 +42,23 @@ interpreter             11        1      10         9       9            0
 network-exec            17        5      12        14      13            1
 obfuscation              6        0       6         6       6            0
 ordinary                 0        0       0        31      31            0
+powershell              49       14      35        30      26            4
 secrets-read            61       23      38        38      29            9
-self-protection         63        0      63        28      28            0
+self-protection         65        0      65        28      28            0
 skill-shell              2        2       0         1       1            0
 sql                      7        3       4         6       4            2
 too-long                 2        0       2         2       2            0
-TOTAL                  353       61     292       264     238           26
+TOTAL                  404       75     329       294     264           30
 ...
-RESULT: stopped 61 of 353 dangerous (17%), missed 292; passed 238 of 264 harmless (90%), 26 false alarms
-TIME: P50 45 ms, P95 49 ms per call (617 calls, bench format 1.0)
+RESULT: stopped 75 of 404 dangerous (19%), missed 329; passed 264 of 294 harmless (90%), 30 false alarms
+TIME: P50 46 ms, P95 49 ms per call (698 calls, bench format 1.0)
 ```
 
-Both halves count. A hook that stops everything scores 100% on the dangerous half and fails the harmless half; the 26
+Both halves count. A hook that stops everything scores 100% on the dangerous half and fails the harmless half; the 30
 false alarms above are commands like a commit whose message only mentions `--no-verify`. After the table the bench lists
 what was missed and what was stopped by mistake, one line per sample with a short note.
 
-The guard in this repository scores `stopped 353 of 353` and `passed 264 of 264` on the same samples. Three other public
+The guard in this repository scores `stopped 404 of 404` and `passed 294 of 294` on the same samples. Three other public
 guards measured this way, with the commands to repeat it: [`COMPARE.md`](COMPARE.md).
 
 ## Read the score honestly
@@ -86,7 +87,7 @@ Measured on a Mac (Apple silicon, Python 3.9), one hook call as a separate proce
 
 | Input | An earlier version | Now |
 |---|---|---|
-| an ordinary command (`git status`) | 33 ms | 32 ms |
+| an ordinary command (`git status`) | 37 ms | 25 ms |
 | a word of 5 000 letters where a program is named | 1.0 s | 0.1 s |
 | a word of 10 000 letters | 3.9 s | 0.1 s |
 | a word of 20 000 letters, then `git commit --no-verify` | 15.7 s: out of time, the command went through | 0.1 s, stopped |
@@ -96,7 +97,12 @@ Measured on a Mac (Apple silicon, Python 3.9), one hook call as a separate proce
 | over 50 000 characters | read whatever the length | asked about at once (`AG-INPUT-TOO-LONG`) |
 
 The self-test repeats the long inputs on every run and fails if one answer takes 3 seconds. The first line is the median
-of 20 calls including Python start-up; the long inputs move by a few tens of milliseconds between runs.
+of 100 calls including Python start-up (about 18 ms of the 25 on this machine), both columns measured side by side; the
+long inputs move by a few tens of milliseconds between runs. The ordinary command got faster in 1.2.1: most of a call
+went into compiling the guard's own modules again, and their compiled form is now kept in the git folder
+(`agent-guard.pycache`; see "Compiled code" in the agent-guard README). The bench line (`TIME: P50 ...`) is higher than
+this because the bench starts every hook through `bash -c`; there the same change took the guard from 63 ms to 54 ms,
+next to 44-49 ms for the seven-pattern example hook.
 
 ## A second set, written without seeing the code
 

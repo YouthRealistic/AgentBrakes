@@ -206,7 +206,7 @@ def doctor(args):
         command = entries[0][1]
         add("ok", "the hook is registered in %s" % path)
         add("ok" if not missing else "FAIL", "the matcher covers %s" % ", ".join(NEEDED_TOOLS) if not missing
-            else "the matcher does not cover: %s (those tools are not checked); use \"Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep\"" % ", ".join(missing))
+            else "the matcher does not cover: %s (those tools are not checked); use \"Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep\"" % ", ".join(missing))
         # A hook that runs out of time, cannot start or crashes lets the tool call through, unless the handler says
         # "onFailure": "block" (Claude Code 2.1.295 or newer).
         open_doors = [h for _, h in guard_handlers(path) if h.get("onFailure") != "block"]

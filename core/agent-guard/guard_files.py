@@ -16,6 +16,7 @@ DEFAULT_SECRET_FILES = [".env", ".env.*", "*.pem", "id_rsa*", "id_ed25519*", ".n
 BUILTIN_CHECK_CONFIGS = ["insurance.secrets-baseline.json"]  # the list of known secret findings: always a check setting
 KEY_NAME = "insurance-baseline.key"
 SECRET_FILES_ALLOW = [".env.example", ".env.sample", ".env.template", "*.pub"]
+CACHE_NAME = "agent-guard.pycache"  # the folder of the guard's compiled code (see `use_bytecode_cache` in the launcher)
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 FILE_TOOLS = WRITE_TOOLS + ("Read", "Grep")
 # Names that are never secrets. A Grep glob that takes in any of them is a general search (`*.json`, `*`), not a search
@@ -105,6 +106,8 @@ def self_protection_rule(g, path):
     low = fold(path)
     if gpath.basename(low) == "insurance.config.json":
         return "AG-SELF-INSURANCE-CONFIG"  # a file of this name in ANY folder: it could be taken for the settings
+    if CACHE_NAME in low.split("/"):
+        return "AG-SELF-JOURNAL"  # the guard's compiled code, in ANY folder: the launcher may load it from there
     for rel in relative_paths(g, path):
         rule = root_rule(rel)
         if rule:
@@ -160,6 +163,8 @@ def self_protection_rule_for_text(g, token):
         return None
     if fold(gpath.basename(token)) == "insurance.config.json":
         return "AG-SELF-INSURANCE-CONFIG"
+    if CACHE_NAME in fold(token).replace("\\", "/").split("/"):
+        return "AG-SELF-JOURNAL"
     if fold(gpath.basename(token.rstrip("/"))).startswith("insurance-") and "$" in token:
         return "AG-SELF-INSURANCE-STATE"  # a git folder given by a variable: judged by the file name
     tail = re.sub(r"^.*?\$\{?\w+\}?/", "", token)

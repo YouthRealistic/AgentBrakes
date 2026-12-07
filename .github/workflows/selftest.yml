@@ -1,4 +1,6 @@
-# Runs the self-tests and the bench on Linux, macOS (macos-15) and Windows (Git Bash) for every push and pull request.
+# Runs the self-tests and the bench on Linux, macOS (macos-15-intel) and Windows (Git Bash) for every push and pull request.
+# The macOS job may not fail the run: GitHub's shared Macs are often all busy, and a job that never got a machine used
+# to paint the whole run red. The same steps are run on a Mac by hand before every release.
 # Nothing here needs a secret or the network beyond the checkout. A red run means a planted fault was not caught
 # or a harmless sample was stopped: the log names the check.
 name: selftest
@@ -14,11 +16,12 @@ jobs:
   selftest:
     name: ${{ matrix.os }}, Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]  # macos-15, not -latest: the newest macOS pool (arm64) often has no free machine at peak hours
+        os: [ubuntu-latest, macos-15-intel, windows-latest]  # the Intel pool: the arm64 Macs (macos-15, macos-latest) often have no free machine
         python: ["3.12"]
         include:
           - os: ubuntu-22.04   # the newest Ubuntu image no longer offers Python 3.9

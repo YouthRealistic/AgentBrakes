@@ -50,6 +50,7 @@ RULES = {
     "AG-NET-PIPE-SHELL": ("deny", "network-exec", "runs a download nobody read (curl | sh and its variants)"),
     "AG-DECODE-PIPE-SHELL": ("ask", "obfuscation", "runs text that was decoded first (base64 -d | sh and its variants)"),
     "AG-INTERP-DELETE": ("deny", "interpreter", "a one-line script deletes a protected path"),
+    "AG-PS-EXECUTION-POLICY": ("ask", "self-protection", "PowerShell: switches the script policy off for the user or the machine (Set-ExecutionPolicy Bypass / Unrestricted)"),
     # --- databases, clouds, containers (ask) ---------------------------------------------------
     "AG-SQL-DESTRUCTIVE": ("ask", "sql", "destructive SQL from the command line"),
     "AG-CLOUD-DESTRUCTIVE": ("ask", "cloud", "deletes cloud or container resources"),
@@ -57,7 +58,7 @@ RULES = {
     "AG-SELF-GIT-HOOKS": ("deny", "self-protection", "writes into .git/hooks"),
     "AG-SELF-GIT-CONFIG": ("deny", "self-protection", "writes .git/config"),
     "AG-SELF-GIT-GLOBAL-CONFIG": ("ask", "self-protection", "writes the user-level or machine-level git settings (~/.gitconfig, ~/.config/git/config, /etc/gitconfig)"),
-    "AG-SELF-JOURNAL": ("deny", "self-protection", "touches the guard's own journal or call counter"),
+    "AG-SELF-JOURNAL": ("deny", "self-protection", "touches the guard's own journal, call counter or compiled-code folder"),
     "AG-SELF-AGENT-CORE": ("deny", "self-protection", "writes into .agent-core (the installed gates and the guard)"),
     "AG-SELF-PLUGIN": ("deny", "self-protection", "writes into the plugin folder of Claude Code (~/.claude/plugins), where the guard may be installed as a plugin"),
     "AG-SELF-INSTALLER": ("ask", "self-protection", "runs an installer that approves the gates (the owner should see this)"),
