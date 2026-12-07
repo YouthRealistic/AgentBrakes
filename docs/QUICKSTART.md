@@ -170,16 +170,17 @@ After a few weeks this shows which checks catch things and which only cost time.
 ## Step 6. Hook up the agent (3 minutes)
 
 The git hooks protect commits. The agent hook protects the agent's own commands (for example
-`git commit --no-verify`, which would skip the gates). Create `.claude/settings.json` in your repository
-with this content, or let the installer do it when the file does not exist yet:
+`git commit --no-verify`, which would skip the gates). Let the installer write it, and name the folders the agent must
+never delete in the same command:
 
 ```
-bash core/install.sh /path/to/myproject --create-agent-settings
+bash core/install.sh /path/to/myproject --create-agent-settings --protect src,docs
 ```
 
-The installer never rewrites an existing `.claude/settings.json`. If you already have one, merge this into
-its `hooks` block by hand. (The installer prints it fitted to your Claude Code: below version 2.1.332 it leaves out the
-`PreSkillShellCommand` block, below 2.1.295 the `onFailure` fields.)
+If `.claude/settings.json` does not exist, it is created. If it exists, the guard hooks are added and everything else in
+it stays; the old file is kept in `.git/agent-core-settings.before-install.json`, and `--uninstall` puts it back. A file
+that is not plain JSON is left alone and the lines are printed to merge by hand. This is what gets added (fitted to your
+Claude Code: below version 2.1.332 the `PreSkillShellCommand` block is left out, below 2.1.295 the `onFailure` fields):
 
 ```json
 {
@@ -221,11 +222,10 @@ printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify
 
 `"permissionDecision": "deny"` is the stop. An ordinary command gets no answer or only a note.
 
-One more thing to do now: name the folders the agent must never delete. Open `insurance.config.json`, find
-`agent_guard`, and list them in `protected_paths`, for example `["src", "docs"]`. Use folders that exist in your repository: `doctor` warns about names it cannot find. Until you do, the hook
-works but tells you that folder protection is not set up.
-The commit hook fingerprints this whole file, so the next commit after you edit it stops once and prints the one
-command that approves your edit (see "When a gate asks you to approve a change" below).
+The folders you named with `--protect` are in `insurance.config.json`, under `agent_guard`, `protected_paths`. Use
+folders that exist in your repository: `doctor` warns about names it cannot find. To add more later, run the installer
+again with `--protect`; if you edit the file by hand instead, the next commit stops once and prints the one command that
+approves your edit (see "When a gate asks you to approve a change" below).
 
 Restart Claude Code in the repository so it reads the new settings. Then run
 `python3 .agent-core/agent-guard/guard_cli.py doctor`: it checks that the hook is registered with the right matcher,

@@ -2,6 +2,10 @@
 
 ## 1.1.0
 
+- Easier install. `--protect src,docs` names the folders the agent must never delete, so the settings file is not edited
+  by hand. With `--create-agent-settings` an existing `.claude/settings.json` now gets the guard hooks added, with
+  everything else kept; the old file is kept inside `.git`, and `--uninstall` puts it back byte for byte. A file that is
+  not plain JSON is still left alone. The README has a ready prompt for installing with Claude Code.
 - `bash core/try.sh`: try AgentBrakes in about a minute. It makes a throw-away repository in a temporary folder,
   installs AgentBrakes there, shows three stops (a key in a commit, `git commit --no-verify`, `rm -rf src`) and removes
   the folder. It also runs on GitHub for every push.

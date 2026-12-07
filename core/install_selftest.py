@@ -118,20 +118,73 @@ def main():
             report(ok, "Claude Code %s: the skill-command hook is %s, onFailure is %s" % (
                 version or "of unknown version", "in" if skill else "left out", "set" if on_failure else "left out"),
                 done.stdout + done.stderr + json.dumps(hooks))
-        # An existing agent settings file is never rewritten, even with --create-agent-settings: another tool's hooks stay.
+        # An existing agent settings file: without --create-agent-settings it is left byte for byte and the fragment is
+        # printed; with it, the guard hooks are added, the other tool's hook stays, the old bytes are kept inside .git,
+        # a second run adds nothing, and --uninstall gives the old bytes back.
         repo_s = os.path.join(base, "repo-settings")
         os.makedirs(os.path.join(repo_s, ".claude"))
         subprocess.run(["git", "init", "-q", repo_s], env=env, capture_output=True)
         theirs = '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "other-guard"}]}]}}\n'
-        with open(os.path.join(repo_s, ".claude", "settings.json"), "w", encoding="utf-8") as handle:
+        settings_s = os.path.join(repo_s, ".claude", "settings.json")
+        with open(settings_s, "w", encoding="utf-8") as handle:
             handle.write(theirs)
-        done = subprocess.run([BASH, installer, repo_s, "--approve", "--create-agent-settings"], capture_output=True,
-                              text=True, env=env)
-        with open(os.path.join(repo_s, ".claude", "settings.json"), encoding="utf-8") as handle:
+        done = subprocess.run([BASH, installer, repo_s, "--approve"], capture_output=True, text=True, env=env)
+        with open(settings_s, encoding="utf-8") as handle:
             after = handle.read()
         report(after == theirs and "was NOT changed" in done.stdout + done.stderr and "PreSkillShellCommand" in done.stdout,
-               "an existing .claude/settings.json with another tool's hook is left byte for byte; the fragment is printed to merge",
+               "without --create-agent-settings an existing .claude/settings.json is left byte for byte; the fragment is printed",
                done.stdout + done.stderr)
+        done = subprocess.run([BASH, installer, repo_s, "--approve", "--create-agent-settings"], capture_output=True,
+                              text=True, env=env)
+        merged = json.load(open(settings_s, encoding="utf-8"))
+        commands = [h["command"] for e in merged["hooks"]["PreToolUse"] for h in e["hooks"]]
+        backup = os.path.join(repo_s, ".git", "agent-core-settings.before-install.json")
+        report(done.returncode == 0 and "other-guard" in commands and any("agent_guard.py" in c for c in commands)
+               and os.path.isfile(backup) and open(backup, encoding="utf-8").read() == theirs,
+               "with --create-agent-settings the guard hooks are added to an existing settings file, the other hook stays, "
+               "and the old bytes are kept inside .git", done.stdout + done.stderr + json.dumps(merged))
+        subprocess.run([BASH, installer, repo_s, "--approve", "--create-agent-settings"], capture_output=True, text=True, env=env)
+        again = json.load(open(settings_s, encoding="utf-8"))
+        report(again == merged, "a second run adds no second copy of the guard hooks", json.dumps(again))
+        done = subprocess.run([BASH, installer, repo_s, "--uninstall"], capture_output=True, text=True, env=env)
+        report(open(settings_s, encoding="utf-8").read() == theirs and not os.path.exists(backup),
+               "--uninstall gives the settings file back byte for byte", done.stdout + done.stderr)
+        # A settings file that is not plain JSON is never touched, even with --create-agent-settings.
+        odd = '{\n  // a comment\n  "hooks": {}\n}\n'
+        with open(settings_s, "w", encoding="utf-8") as handle:
+            handle.write(odd)
+        done = subprocess.run([BASH, installer, repo_s, "--approve", "--create-agent-settings"], capture_output=True,
+                              text=True, env=env)
+        report(open(settings_s, encoding="utf-8").read() == odd and "NOT changed" in done.stdout and "PreToolUse" in done.stdout,
+               "planted fault: a settings file that is not plain JSON is left as it is and the fragment is printed",
+               done.stdout + done.stderr)
+        # --protect names the folders without editing the settings file by hand, and the result is approved.
+        repo_p = os.path.join(base, "repo-protect")
+        subprocess.run(["git", "init", "-q", repo_p], env=env, capture_output=True)
+        done = subprocess.run([BASH, installer, repo_p, "--approve", "--protect", "src,docs/"], capture_output=True,
+                              text=True, env=env)
+        config_p = json.load(open(os.path.join(repo_p, "insurance.config.json"), encoding="utf-8"))
+        event = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "rm -rf docs"},
+                            "cwd": repo_p})
+        answer = subprocess.run([sys.executable, os.path.join(repo_p, ".agent-core", "agent-guard", "agent_guard.py")],
+                                input=event, capture_output=True, text=True, cwd=repo_p,
+                                env=dict(env, CLAUDE_PROJECT_DIR=repo_p)).stdout
+        report(done.returncode == 0 and config_p.get("agent_guard", {}).get("protected_paths") == ["src", "docs"]
+               and "NOT approved" not in done.stdout and '"deny"' in answer,
+               "--protect src,docs/ sets the protected folders, the file is approved, and the guard stops rm -rf docs",
+               done.stdout + done.stderr + answer)
+        report("Approve the gates YOURSELF" not in done.stdout, "an approved install does not ask to approve again", done.stdout)
+        repo_n = os.path.join(base, "repo-no-terminal")
+        subprocess.run(["git", "init", "-q", repo_n], env=env, capture_output=True)
+        done = subprocess.run([BASH, installer, repo_n, "--protect", "src"], capture_output=True, text=True, env=env,
+                              stdin=subprocess.DEVNULL)
+        report("Approve the gates YOURSELF" in done.stdout and "insurance.trusted" in done.stdout,
+               "run without a terminal (as an agent runs it), the last steps say the owner must approve, with the line",
+               done.stdout + done.stderr)
+        done = subprocess.run([BASH, installer, repo_p, "--approve", "--protect", "../outside"], capture_output=True,
+                              text=True, env=env)
+        report(done.returncode == 2 and "not a folder inside the repository" in done.stderr,
+               "planted fault: --protect refuses a folder outside the repository", done.stdout + done.stderr)
         # --dry-run writes nothing: not a file in the tree, not a hook, not a git setting.
         repo_d = os.path.join(base, "repo-dry")
         os.makedirs(os.path.join(repo_d, ".claude"))

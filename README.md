@@ -16,8 +16,9 @@ Plain bash and Python, no packages, no network.
 Try it first, without touching your projects: `bash core/try.sh` makes a throw-away repository in a temporary folder,
 installs AgentBrakes there, shows a key in a commit, `--no-verify` and `rm -rf src` being stopped, and removes the folder.
 
-Install: `bash core/install.sh /path/to/your/repo` (needs git, bash and python3; add `--dry-run` to see what it would do
-first). Remove: the same command with `--uninstall`. Details below.
+Install: `bash core/install.sh /path/to/your/repo --create-agent-settings --protect src` (needs git, bash and python3; add
+`--dry-run` to see what it would do first). Remove: the same command with `--uninstall`. Or let Claude Code do it for
+you: see "Install with Claude Code" below.
 
 **MIT** · **Python 3.9+, standard library only** · **Claude Code hooks** (fails closed on 2.1.295+, checks skill shell
 commands on 2.1.332+; older versions get a fragment without those parts)
@@ -55,13 +56,34 @@ bash core/install.sh /path/to/your/repo --dry-run
 and then install:
 
 ```
-bash core/install.sh /path/to/your/repo --create-agent-settings
+bash core/install.sh /path/to/your/repo --create-agent-settings --protect src,docs
 ```
 
-Your `.claude/settings.json`, if you have one, is never changed: the installer prints the lines to merge by hand.
+`--protect` names the folders the agent must never delete (use your own folder names; you can add more later by running
+it again). `--create-agent-settings` hooks the guard into `.claude/settings.json`: a missing file is created; in an
+existing one the guard hooks are added and everything else stays, the old file is kept inside `.git`, and `--uninstall`
+puts it back byte for byte. A settings file that is not plain JSON is never touched: then the lines are printed to merge
+by hand. Leave the option out and nothing in `.claude/` is written.
 
-It asks you to type the word `approve` once. Step by step, with real output: [`docs/QUICKSTART.md`](docs/QUICKSTART.md)
+It asks you to type the word `approve` once. Start a new Claude Code session in the repository afterwards. Step by step, with real output: [`docs/QUICKSTART.md`](docs/QUICKSTART.md)
 (15 minutes).
+
+## Install with Claude Code
+
+Many people install tools by asking their agent. That works here too. Open Claude Code in your own project and paste:
+
+```
+Read https://github.com/YouthRealistic/AgentBrakes (README and THREAT_MODEL.md) and tell me in plain words
+whether it would help me in this project. If I say yes: clone it to a temporary folder, run its core/try.sh to
+show me the stops, then install it into this project with
+  bash <clone>/core/install.sh . --create-agent-settings --protect <the folders I must never lose>
+Ask me which folders to protect first. At the end, show me the one line I have to run myself to approve it.
+```
+
+**One step is yours, on purpose.** The installer will not approve the gates when an agent runs it, and once the guard is
+loaded it will not let the agent approve them either: an agent must not be able to switch off its own brakes. At the end it prints one
+line that starts with `git -C` and ends with a long fingerprint. Paste it into your own terminal. Then start a new
+Claude Code session in the project, so the guard hooks are loaded.
 
 ## What it puts in your repository, and how to take it out
 
@@ -72,7 +94,7 @@ The installed folder is called `.agent-core/` (an older name of this project).
 | the two packages | `.agent-core/` (commit it, so other copies have the gates too) |
 | one settings file | `insurance.config.json` (an existing one is kept) |
 | two git hooks | `.git/hooks/pre-commit`, `.git/hooks/commit-msg` (a hook you already had is set aside as `<name>.before-insurance` and still runs) |
-| the agent hook | `.claude/settings.json`, only with `--create-agent-settings` and only when the file does not exist; an existing one is never rewritten |
+| the agent hook | `.claude/settings.json`, only with `--create-agent-settings`: created, or the guard hooks added to yours (your old file is kept in `.git/agent-core-settings.before-install.json`) |
 | your approval and the journals | the local git config (`insurance.trusted`) and a few files inside `.git/`; none of them travels with the repository |
 
 Nothing is written outside the repository. To take it out, run in your own terminal (the guard asks before an agent
@@ -84,8 +106,8 @@ bash core/install.sh /path/to/your/repo --uninstall
 
 It takes out the two hooks (and puts back a hook you had before), moves `.agent-core/`, `insurance.config.json` and the
 journals into one folder inside `.git` (`agent-core-uninstalled-<time>`, delete it when you are sure), and removes the
-approvals from the local git config. It does not edit `.claude/settings.json`: remove the entries that run
-`agent_guard.py` yourself, as it tells you. By hand it is the same steps: delete the two hooks (rename
+approvals from the local git config. In `.claude/settings.json` it takes out only the guard hooks; if nothing else changed
+in the file since the install, the file comes back exactly as it was. By hand it is the same steps: delete the two hooks (rename
 `<name>.before-insurance` back if there is one), delete `.agent-core/` and `insurance.config.json`, remove those entries,
 and run `git config --local --unset-all insurance.trusted`.
 

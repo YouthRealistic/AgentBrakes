@@ -340,9 +340,10 @@ in two live Claude Code sessions on macOS: a short one where it refused what it 
 
 ## Hook it up
 
-`core/install.sh` prints this fragment with the right path and, with `--create-agent-settings`, writes it when
-`.claude/settings.json` does not exist (it never rewrites an existing file). Merge it into the `hooks` block
-if you have one. The matcher must name every tool the guard watches; `doctor` checks it, and warns when
+`core/install.sh` prints this fragment with the right path and, with `--create-agent-settings`, writes it into
+`.claude/settings.json`: a new file, or the guard hooks added to yours with everything else kept (the old file is kept in
+`.git/agent-core-settings.before-install.json`, and `--uninstall` puts it back). A file that is not plain JSON is left
+alone: merge the fragment into its `hooks` block by hand. The matcher must name every tool the guard watches; `doctor` checks it, and warns when
 `onFailure` or the `PreSkillShellCommand` hook is missing. The installer asks `claude --version` first and leaves out what an older
 Claude Code does not have: the `PreSkillShellCommand` block below 2.1.332 (an older version warns about an unknown event at
 every start), the `onFailure` fields below 2.1.295. When the version cannot be read it writes the full fragment and says

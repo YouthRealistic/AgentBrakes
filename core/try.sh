@@ -43,27 +43,11 @@ printf 'print("hello")\n' > "$DEMO/src/app.py"
 g add src/app.py && g commit -q -m "chore(demo): start the demo project" || { echo "✗ could not make the demo repository" >&2; exit 1; }
 
 echo "Installing AgentBrakes into a throw-away repository ($DEMO) ..."
-if ! bash "$SRC/install.sh" "$DEMO" --create-agent-settings --approve > "$WORK/install.log" 2>&1; then
+if ! bash "$SRC/install.sh" "$DEMO" --create-agent-settings --protect src --approve > "$WORK/install.log" 2>&1; then
   cat "$WORK/install.log" >&2
   echo "✗ the installer failed (its output is above)" >&2
   exit 1
 fi
-# Name the folder the agent must never delete, as you would in your own repository.
-"${PY[@]}" - "$DEMO/insurance.config.json" <<'PY' || exit 1
-import json, sys
-path = sys.argv[1]
-with open(path) as f:
-    config = json.load(f)
-config.setdefault("agent_guard", {})["protected_paths"] = ["src"]
-with open(path, "w") as f:
-    json.dump(config, f, indent=2)
-    f.write("\n")
-PY
-# A changed settings file must be approved again before the next commit. You are the owner of this throw-away
-# repository, so the script approves it for you, the same way the installer's --approve does.
-FINGERPRINT="$(cd "$DEMO" && bash .agent-core/insurance/gates/hook-shim.sh --fingerprint)" \
-  && git -C "$DEMO" config --local --add insurance.trusted "$FINGERPRINT" \
-  || { echo "✗ could not approve the settings file" >&2; exit 1; }
 g add .agent-core insurance.config.json .claude/settings.json && g commit -q -m "chore(setup): install AgentBrakes" > "$WORK/setup.log" 2>&1 \
   || { echo "✗ could not commit the installed files" >&2; exit 1; }
 echo "✓ installed: commit gates in .git/hooks, the guard in .claude/settings.json, src/ marked as protected"

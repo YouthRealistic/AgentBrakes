@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install AgentBrakes (commit gates and agent guard) into ANOTHER repository with one command:
 #
-#   bash install.sh /path/to/repository [--create-agent-settings] [--approve]
+#   bash install.sh /path/to/repository [--create-agent-settings] [--protect src,docs] [--approve]
 #   bash install.sh /path/to/repository --dry-run      (show what would change, change nothing)
 #   bash install.sh /path/to/repository --uninstall    (take it out again; nothing is deleted for good)
 #
@@ -10,9 +10,12 @@
 #      what it installed only when you run it in a live terminal (and type the word approve); `--approve` does it
 #      without a terminal (your own CI);
 #   2. copies the agent guard to `.agent-core/agent-guard` in the repository (over an old copy, deleting nothing);
-#   3. prints the fragment for `.claude/settings.json` that hooks the agent guard.
-#      An existing `.claude/settings.json` is never rewritten. With --create-agent-settings the file is
-#      written only if it does not exist.
+#   3. hooks the agent guard into `.claude/settings.json`. Without --create-agent-settings it only prints the fragment.
+#      With it, a missing file is created, and an existing one gets the guard hooks added: its other settings and
+#      hooks stay, its exact old bytes are kept in .git/agent-core-settings.before-install.json, and --uninstall puts
+#      them back. A file that is not plain JSON is never touched (the fragment is printed instead).
+#   --protect src,docs names the folders the agent must never delete (agent_guard.protected_paths), so the settings
+#   file does not have to be edited by hand.
 # Running it again is safe. Needs: git, bash, Python 3 as python3, python or py -3 (standard library only).
 # No network, no packages.
 set -euo pipefail
@@ -22,17 +25,23 @@ TARGET_ARG=""
 CREATE_SETTINGS=0
 APPROVE_FLAG=""
 MODE=install
-for ARG in "$@"; do
-  case "$ARG" in
+PROTECT=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     --create-agent-settings) CREATE_SETTINGS=1 ;;
     --approve) APPROVE_FLAG="--approve" ;;
     --dry-run) MODE=dry-run ;;
     --uninstall) MODE=uninstall ;;
-    *) TARGET_ARG="$ARG" ;;
+    --protect=*) PROTECT="${1#--protect=}" ;;
+    --protect)
+      [ $# -gt 1 ] || { echo "✗ --protect needs folder names, for example: --protect src,docs" >&2; exit 2; }
+      PROTECT="$2"; shift ;;
+    *) TARGET_ARG="$1" ;;
   esac
+  shift
 done
 if [ -z "$TARGET_ARG" ] || [ ! -d "$TARGET_ARG" ]; then
-  echo "Usage: bash install.sh /path/to/repository [--create-agent-settings] [--approve] [--dry-run] [--uninstall]" >&2
+  echo "Usage: bash install.sh /path/to/repository [--create-agent-settings] [--protect src,docs] [--approve] [--dry-run] [--uninstall]" >&2
   exit 2
 fi
 for NAME in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
@@ -48,14 +57,17 @@ pick_python || { echo "✗ Python 3 is required: none of python3, python, py -3 
 PYTHON_COMMAND="${PY[*]}"
 COMMON="$(git -C "$TARGET" rev-parse --path-format=absolute --git-common-dir)"
 SETTINGS="$TARGET/.claude/settings.json"
+SETTINGS_BACKUP="$COMMON/agent-core-settings.before-install.json"
 OURS_MARK='agent-core-insurance-hook'
 
 if [ "$MODE" = uninstall ]; then
   # Nothing is deleted for good: the package, the settings file and the journals move into one folder inside .git
-  # (not versioned), so a mistake can be undone by moving them back. The agent settings are never edited.
+  # (not versioned), so a mistake can be undone by moving them back. In the agent settings only the guard hooks
+  # are taken out; the file as it was before the install comes back when nothing else changed in it.
   KEEP="$COMMON/agent-core-uninstalled-$(date +%Y%m%d%H%M%S)"
   mkdir -p "$KEEP"
   MOVED=0
+  if "${PY[@]}" "$SRC/install_settings.py" unmerge "$SETTINGS" "$KEEP" "$SETTINGS_BACKUP"; then MOVED=1; fi
   for NAME in pre-commit commit-msg; do
     HOOK="$COMMON/hooks/$NAME"
     if [ -f "$HOOK" ] && grep -qF "$OURS_MARK" "$HOOK"; then
@@ -100,6 +112,7 @@ if [ "$MODE" = dry-run ]; then
   done
   if [ -f "$TARGET/insurance.config.json" ]; then echo "  · keep your $TARGET/insurance.config.json as it is"
   else echo "  · create $TARGET/insurance.config.json"; fi
+  [ -z "$PROTECT" ] || echo "  · name the folders the agent must never delete: $PROTECT"
   if [ -n "$(git -C "$TARGET" config --get core.hooksPath || true)" ]; then
     echo "  · install NO git hooks: core.hooksPath is set, so git ignores .git/hooks (the message will show what to call)"
   else
@@ -115,6 +128,13 @@ if [ "$MODE" = dry-run ]; then
 fi
 
 if [ "$MODE" = install ]; then
+# 0. The protected folders, written before the gates are installed so that the installer approves the file as it is.
+if [ -n "$PROTECT" ]; then
+  PROTECT_CODE=0
+  "${PY[@]}" "$SRC/install_settings.py" protect "$TARGET/insurance.config.json" "$SRC/insurance/insurance.config.json" \
+    "$PROTECT" || PROTECT_CODE=$?
+  [ "$PROTECT_CODE" = 2 ] && exit 2
+fi
 # 1. Commit gates. Exit code 3 means "installed, but git ignores .git/hooks here": keep going, report at the end.
 INSURANCE_CODE=0
 bash "$SRC/insurance/install.sh" "$TARGET" $APPROVE_FLAG || INSURANCE_CODE=$?
@@ -188,8 +208,11 @@ PY
 )"
 echo
 if [ "$MODE" = dry-run ]; then
-  if [ -f "$SETTINGS" ]; then
-    echo "  · leave $SETTINGS as it is (it is never rewritten) and print this fragment to merge by hand:"
+  if [ -f "$SETTINGS" ] && [ "$CREATE_SETTINGS" = 1 ]; then
+    echo "  · add the guard hooks to $SETTINGS, keeping everything else in it (the old file is kept in"
+    echo "    $SETTINGS_BACKUP); these are the hooks:"
+  elif [ -f "$SETTINGS" ]; then
+    echo "  · leave $SETTINGS as it is and print this fragment to merge by hand (or add --create-agent-settings):"
   elif [ "$CREATE_SETTINGS" = 1 ]; then
     echo "  · create $SETTINGS with:"
   else
@@ -201,13 +224,29 @@ if [ "$MODE" = dry-run ]; then
   echo "Run again without --dry-run to install."
   exit 0
 fi
-if [ -f "$SETTINGS" ]; then
-  echo "· $SETTINGS already exists and was NOT changed. Merge this into its \"hooks\" block by hand:"
+SETTINGS_DONE=0
+if [ -f "$SETTINGS" ] && [ "$CREATE_SETTINGS" = 1 ]; then
+  FRAGMENT_FILE="$(mktemp "${TMPDIR:-/tmp}/agentbrakes-fragment.XXXXXX")"
+  printf '%s\n' "$FRAGMENT" > "$FRAGMENT_FILE"
+  MERGE_CODE=0
+  "${PY[@]}" "$SRC/install_settings.py" merge "$SETTINGS" "$FRAGMENT_FILE" "$SETTINGS_BACKUP" || MERGE_CODE=$?
+  rm -f "$FRAGMENT_FILE"
+  if [ "$MERGE_CODE" = 2 ]; then
+    echo "  Merge this into its \"hooks\" block by hand:"
+    echo
+    echo "$FRAGMENT"
+  else
+    SETTINGS_DONE=1
+  fi
+elif [ -f "$SETTINGS" ]; then
+  echo "· $SETTINGS already exists and was NOT changed (add --create-agent-settings to add the guard hooks to it,"
+  echo "  keeping everything else). Or merge this into its \"hooks\" block by hand:"
   echo
   echo "$FRAGMENT"
 elif [ "$CREATE_SETTINGS" = 1 ]; then
   mkdir -p "$TARGET/.claude"
   printf '%s\n' "$FRAGMENT" > "$SETTINGS"
+  SETTINGS_DONE=1
   echo "✓ agent settings created: $SETTINGS"
 else
   echo "Agent settings not written. Save this as $SETTINGS (or run again with --create-agent-settings):"
@@ -217,8 +256,23 @@ fi
 
 echo
 echo "What to do next:"
-echo "  1. Name the folders the agent must never delete: edit the \"agent_guard\" section of $TARGET/insurance.config.json."
-echo "  2. Check the packages: $PYTHON_COMMAND .agent-core/insurance/selftest.py ; $PYTHON_COMMAND .agent-core/agent-guard/selftest.py"
-echo "  3. Commit by path: git add .agent-core insurance.config.json"
+STEP=1
+FINGERPRINT_NOW="$(cd "$TARGET" && bash .agent-core/insurance/gates/hook-shim.sh --fingerprint 2>/dev/null || true)"
+if [ -z "$FINGERPRINT_NOW" ] || ! git -C "$TARGET" config --local --get-all insurance.trusted 2>/dev/null | grep -qxF "$FINGERPRINT_NOW"; then
+  echo "  $STEP. Approve the gates YOURSELF, in your own terminal (an agent must not do it): run the line above that"
+  echo "     starts with git -C and ends with insurance.trusted and a long fingerprint. Until then every commit stops."
+  STEP=$((STEP + 1))
+fi
+if [ -z "$PROTECT" ]; then
+  echo "  $STEP. Name the folders the agent must never delete: run this again with --protect src,docs (your folder names)."
+  STEP=$((STEP + 1))
+fi
+echo "  $STEP. Commit by path: git add .agent-core insurance.config.json$( [ "$SETTINGS_DONE" = 1 ] && echo " .claude/settings.json" )"
+STEP=$((STEP + 1))
+if [ "$SETTINGS_DONE" = 1 ]; then
+  echo "  $STEP. Start a NEW Claude Code session in this repository, so that it surely loads the new hooks."
+  STEP=$((STEP + 1))
+fi
+echo "  $STEP. See the stops for yourself, in a throw-away folder: bash $SRC/try.sh"
 [ "$INSURANCE_CODE" = 0 ] || exit 3
 exit 0
