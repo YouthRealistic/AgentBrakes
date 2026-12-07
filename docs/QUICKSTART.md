@@ -6,7 +6,7 @@ This page covers AgentBrakes (commit gates and agent guard). It takes you from "
 use Claude Code" to "my repository refuses a bad commit, and my agent cannot skip the checks". Every command below was run in a fresh temporary repository
 before it was written here. Long output is shortened; the lines you see are real.
 
-You do not need to be a programmer. You need to be able to open a terminal and paste a command.
+You do not need to be a dev. You need to be able to open a terminal and paste a command.
 
 ## What you need
 

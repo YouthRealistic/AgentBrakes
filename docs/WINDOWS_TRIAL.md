@@ -4,7 +4,7 @@ Last updated: 2026-12-05
 
 **Tried on one machine (Windows 11, Git for Windows 2.56, Python 3.13 from python.org):** commands 1 to 8 gave what is written
 below when run by a script, and then a person ran commands 3 to 8 by hand there, in a bash window whose prompt says UCRT64 (the two self-tests took about two minutes each). The current build was run there again by a script: both self-tests pass; ten checks that need symbolic links, POSIX file modes or a pseudo-terminal are skipped and say so. AgentBrakes (`core/`) was built on macOS and is also checked on Linux. This sheet is for someone
-with a Windows computer who wants to see whether it works there. It takes 10 to 15 minutes. You do not need to be a programmer:
+with a Windows computer who wants to see whether it works there. It takes 10 to 15 minutes. You do not need to be a dev:
 you paste commands and compare what you see with one line.
 
 ## Install first (about 5 minutes)

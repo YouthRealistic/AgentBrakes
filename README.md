@@ -37,9 +37,9 @@ We wrote the samples, so our full score mostly shows that the guard does what we
 stricter on purpose, and covers Docker, Kubernetes and infrastructure tools that ours lets through; see
 [`docs/COMPARE.md`](docs/COMPARE.md) for where each one is better and how to repeat the run.
 
-Who it is for: people who already work with Claude Code in a git repository. You do not have to be a programmer; you need
-to be able to open a terminal and paste a command. It is a cleaned-up rebuild of a system that a
-non-programmer made while running a small business with an AI agent.
+Who it is for: people who already work with Claude Code in a git repository. You do not have to be a dev; you need to be
+able to open a terminal and paste a command. It is a cleaned-up rebuild of a system made by someone who is not a dev,
+while running a small business with an AI agent.
 
 ## Install
 
