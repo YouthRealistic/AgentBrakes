@@ -251,7 +251,32 @@ def note_link(g, seg, base):
             g.made_links.append(place)
 
 
+PLUGIN_NAME = "agentbrakes"  # the name of the guard's plugin and of its marketplace
+
+
+def check_plugin_off(g, seg):
+    """`claude plugin disable|uninstall|remove` of the guard's own plugin, of every plugin (`--all`) or of no named
+    one, and `claude plugin marketplace remove` of its marketplace: the guard would be gone from the next session.
+    Another plugin turned off, and `enable`, `install`, `list`, pass."""
+    name, args = command_name(seg)
+    if re.sub(r"\.(exe|cmd)$", "", name.lower()) != "claude":
+        return
+    plain = [a.lower() for a in args if not a.startswith("-")]
+    at = next((i for i, word in enumerate(plain) if word in ("plugin", "plugins")), None)
+    if at is None or at + 1 >= len(plain):
+        return
+    action, rest = plain[at + 1], [w for w in plain[at + 2:] if w not in ("user", "project", "local")]
+    if action == "marketplace":
+        if rest[:1] and rest[0] in ("remove", "rm") and any(PLUGIN_NAME in w for w in rest[1:]):
+            g.add("AG-SELF-PLUGIN-OFF", "claude plugin marketplace remove %s" % PLUGIN_NAME)
+    elif action in ("disable", "uninstall", "remove"):
+        everything = action == "disable" and (not rest or any(a in ("-a", "--all") for a in args))
+        if everything or any(PLUGIN_NAME in w for w in rest):
+            g.add("AG-SELF-PLUGIN-OFF", "claude plugin %s %s" % (action, PLUGIN_NAME if rest else "(every plugin)"))
+
+
 def check_segment(g, seg, base):
+    check_plugin_off(g, seg)
     check_key_remnant(g, seg)
     note_link(g, seg, base)
     check_scan_baseline_write(g, seg, base)

@@ -95,6 +95,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-SELF-JOURNAL` | deny | self-protection | touches the guard's own journal, call counter or compiled-code folder (`agent-guard.*` in the git folder) |
 | `AG-SELF-AGENT-CORE` | deny | self-protection | writes into .agent-core (the installed gates and the guard) |
 | `AG-SELF-PLUGIN` | deny | self-protection | writes into `~/.claude/plugins`, where the guard runs from when it is installed as a plugin |
+| `AG-SELF-PLUGIN-OFF` | deny | self-protection | turns off or removes the guard's own plugin: `claude plugin disable agentbrakes`, `uninstall`, `disable --all`, `marketplace remove` |
 | `AG-SELF-INSTALLER` | ask | self-protection | runs an installer that approves the gates (`install.sh` of the package, `core/install.sh`, also through a glob), or copies, links or moves one to another name: the owner should see this |
 | `AG-SELF-INSURANCE-STATE` | deny | self-protection | touches the insurance's own files in the git folder (baseline key, stop journal, bytecode folder): any file named `insurance*` there; reading the stop journal is allowed |
 | `AG-SELF-AGENT-SETTINGS` | ask | self-protection | changes the agent settings that register the hook |

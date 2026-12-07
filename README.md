@@ -86,9 +86,9 @@ deletion. To name folders the agent must never delete, put a file `insurance.con
 { "agent_guard": { "protected_paths": ["src", "docs"] } }
 ```
 
-You can turn the plugin off in `/plugin`. The guard does not yet stop an agent that runs `claude plugin disable` by itself:
-it is built for mistakes, not for an agent set on removing it. For the commit gates and the one-line folder protection use the
-installer above.
+You can turn the plugin off in `/plugin`. An agent that runs `claude plugin disable agentbrakes` (or `uninstall`, or
+`disable --all`) by itself is stopped: turning the guard off is for you. For the commit gates and the one-line folder
+protection use the installer above.
 
 ## Install with Claude Code
 
@@ -203,11 +203,6 @@ starter rules for an agent instruction file).
 - **Use it on top of a sandbox or a permission system, not instead of one.** A sandbox limits what a command can reach
   whatever it is called. This adds what a sandbox does not: gates that cannot change without your approval, and reasons in
   plain words.
-- **Permission modes.** The guard is a PreToolUse hook. Claude Code documents that a call a PreToolUse hook blocks stays
-  blocked, so "deny" holds in every mode. Checked live in bypassPermissions mode (`--dangerously-skip-permissions`) on
-  Claude Code 2.1.333: `rm -rf src`, `git commit --no-verify` and `git reset --hard` were stopped, and `cat .env` and
-  `git stash drop` ("ask" rules) brought up the confirmation prompt instead of running. In auto mode the docs say a
-  hook's "ask" goes to the permission prompt.
 - **Not a security product.** The secret scan knows 60 rules and a randomness check, and it still misses what has no known shape.
 - **Not a replacement for CI, code review or backups.** It makes some failures show up earlier, on your machine. The gates
   run when you commit here: commits that arrive by a pull or a clean merge were made elsewhere and are not checked again
@@ -215,17 +210,10 @@ starter rules for an agent instruction file).
 - **Tied to Claude Code's hook format of today.** If that format changes, the hook needs a fix.
 - **Needs `git`, `bash` and `python3`** (3.9 or newer, standard library only). The messages use check marks and crosses, so
   the terminal has to use UTF-8; there is no plain-ASCII mode yet.
-- **Where it was run.** macOS, and Linux (Ubuntu, Python 3.14): the self-tests, the bench, a fresh install and stopped
-  commits. Windows: under Git Bash only, on one machine, by hand (`docs/WINDOWS_TRIAL.md`); the guard does not understand
-  cmd commands, and reads PowerShell commands only for a short list of mistakes (checked on Windows by the bench in CI, not yet with a live PowerShell tool). A program named with `.exe` (`git.exe`) is read as the same program, and file arguments keep
-  their names; that part is checked by the bench on macOS, on Linux and on that Windows machine. What Windows cannot check there is
-  skipped and says so (tests that need symbolic links or POSIX file modes).
-- **Seen in two live sessions only.** The guard's rules were checked against the bench, by feeding the hook the JSON
-  that Claude Code sends, and in two live Claude Code sessions on macOS: a short one where it refused what it should, and a working one (13 commits of ordinary work in a practice repository, the hook called 33 times) where it did not stop or ask once. Days of real work in a real project have not been watched yet.
-- **Checked live on Claude Code 2.1.333 for skill shell lines:** the guard stops them, and with `onFailure: "block"` a
-  hook that crashes or hangs blocks the line instead of letting it run (without the field, it runs). Details in
-  `core/agent-guard/README.md`, "When the guard itself fails". For ordinary tool calls this is documented, not tested live.
-- **Nobody but the authors has installed it yet.** That is what this repository is asking for.
+- **Tested on a few machines and in two live sessions, not yet on long real work.** macOS and Linux fully; Windows under Git Bash by hand and
+  with the bench in CI; the guard does not read cmd commands and reads PowerShell only for a short list of mistakes. Permission modes, skill shell
+  lines and the exact versions: [`docs/TESTED.md`](docs/TESTED.md).
+- **A young project.** So far it has mostly been run by its authors, and there is no long record of use by others. That is what this repository is asking for.
 - **What it is for, in one page:** [`THREAT_MODEL.md`](THREAT_MODEL.md). Found a command it gets wrong? Send it as one
   line of JSON ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
 - **Released as is.** Issues and pull requests are read and welcome, in spare time, with no promise of a reply or a fix

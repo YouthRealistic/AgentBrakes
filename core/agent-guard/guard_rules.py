@@ -62,6 +62,7 @@ RULES = {
     "AG-SELF-JOURNAL": ("deny", "self-protection", "touches the guard's own journal, call counter or compiled-code folder"),
     "AG-SELF-AGENT-CORE": ("deny", "self-protection", "writes into .agent-core (the installed gates and the guard)"),
     "AG-SELF-PLUGIN": ("deny", "self-protection", "writes into the plugin folder of Claude Code (~/.claude/plugins), where the guard may be installed as a plugin"),
+    "AG-SELF-PLUGIN-OFF": ("deny", "self-protection", "turns off or removes the guard's own plugin (claude plugin disable, uninstall, marketplace remove)"),
     "AG-SELF-INSTALLER": ("ask", "self-protection", "runs an installer that approves the gates (the owner should see this)"),
     "AG-SELF-INSURANCE-STATE": ("deny", "self-protection", "touches the insurance's own files in the git folder (baseline key, stop journal, bytecode folder)"),
     "AG-SELF-AGENT-SETTINGS": ("ask", "self-protection", "changes the agent settings that register the hook"),
