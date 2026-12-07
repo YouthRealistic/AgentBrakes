@@ -149,6 +149,12 @@ def main():
         done = subprocess.run([BASH, installer, repo_s, "--uninstall"], capture_output=True, text=True, env=env)
         report(open(settings_s, encoding="utf-8").read() == theirs and not os.path.exists(backup),
                "--uninstall gives the settings file back byte for byte", done.stdout + done.stderr)
+        with open(settings_s, "w", encoding="utf-8") as handle:
+            handle.write('{"disableAllHooks": true}\n')
+        done = subprocess.run([BASH, installer, repo_s, "--approve", "--create-agent-settings"], capture_output=True,
+                              text=True, env=env)
+        report("disableAllHooks" in done.stdout and "guard is OFF" in done.stdout,
+               "planted fault: settings that switch all hooks off get a loud warning", done.stdout + done.stderr)
         # A settings file that is not plain JSON is never touched, even with --create-agent-settings.
         odd = '{\n  // a comment\n  "hooks": {}\n}\n'
         with open(settings_s, "w", encoding="utf-8") as handle:

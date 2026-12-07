@@ -100,6 +100,12 @@ def protect(config, template, names):
     return 0
 
 
+def warn_if_hooks_off(settings, data):
+    if isinstance(data, dict) and data.get("disableAllHooks"):
+        print("⚠ %s sets \"disableAllHooks\": Claude Code runs NO hooks, so the guard is OFF until you remove that line"
+              % settings)
+
+
 def merge(settings, fragment_file, backup):
     try:
         data = read_json(settings)
@@ -123,12 +129,14 @@ def merge(settings, fragment_file, backup):
         changed = True
     if not changed:
         print("· %s already registers the guard: left as it is" % settings)
+        warn_if_hooks_off(settings, data)
         return 1
     if not os.path.exists(backup):
         shutil.copy2(settings, backup)
     write_json(settings, data)
     print("✓ guard hooks added to %s; your other settings and hooks are kept" % settings)
     print("  (the file as it was before: %s)" % backup)
+    warn_if_hooks_off(settings, data)
     return 0
 
 
