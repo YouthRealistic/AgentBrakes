@@ -156,8 +156,8 @@ def copy_findings(g, core, base):
                 re.search(r"[*?\[]", token) and fnmatch.fnmatchcase("secret_scan.py", gpath.basename(token))
                 and ("checks" in token or "insurance" in token)):
             return "the secret scan copied, linked or moved to another name"
-        if is_remote_rsync_place(token):
-            continue  # `host:path` is on another machine: there is no file here to look into
+        if gpath.basename(core[0]) in ("rsync", "scp") and is_remote_rsync_place(token):
+            continue  # for rsync and scp `host:path` is on another machine: there is no file here to look into
         path = g.resolve(token, base)
         folder = gpath.basename(token.rstrip("/"))
         holds = False
