@@ -1,4 +1,4 @@
-# Runs the self-tests and the bench on Linux, macOS and Windows (Git Bash) for every push and pull request.
+# Runs the self-tests and the bench on Linux, macOS (macos-15) and Windows (Git Bash) for every push and pull request.
 # Nothing here needs a secret or the network beyond the checkout. A red run means a planted fault was not caught
 # or a harmless sample was stopped: the log names the check.
 name: selftest
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-15, windows-latest]  # macos-15, not -latest: the newest macOS pool (arm64) often has no free machine at peak hours
         python: ["3.12"]
         include:
           - os: ubuntu-22.04   # the newest Ubuntu image no longer offers Python 3.9
