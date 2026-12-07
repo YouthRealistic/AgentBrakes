@@ -101,7 +101,7 @@ false alarm, are in `docs/compare/results/`.
 | Shell commands of skills (`PreSkillShellCommand`, Claude Code 2.1.332+) | yes | no | no | no |
 | Fails closed when the hook crashes or times out (`onFailure: "block"`, 2.1.295+) | yes, set by the installer by version | not set by `dcg setup` (it keeps one you add) | no | no |
 | Guards its own hook and settings | yes: stops writes to its files, journal and baseline key; asks before settings change | warns in `dcg setup` when the hook is gone | stops deleting `~/.claude` through Bash | stops editing `.claude/settings` and hooks |
-| An open bench of samples | yes, 698 + 70 | its own test suite | no | a test script |
+| An open bench of samples | yes, 758 + 70 | its own test suite | no | a test script |
 | License | MIT | MIT with an added rider | none | MIT |
 
 The installer of AgentBrakes reads `claude --version` and leaves out `PreSkillShellCommand` and `onFailure` on versions

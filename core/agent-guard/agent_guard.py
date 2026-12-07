@@ -33,6 +33,16 @@ def project_above():
     return os.sep.join(parts[:parts.index(".agent-core")]) if ".agent-core" in parts else ""
 
 
+def cache_is_ours(cache):
+    """A cache folder that somebody else owns, or that others may write to, is not used: a compiled file in it could
+    have been put there by another user of the machine. (POSIX; on Windows the folder is used as it is.)"""
+    if os.name == "nt" or not os.path.lexists(cache):
+        return True
+    import stat
+    info = os.lstat(cache)
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022
+
+
 def use_bytecode_cache():
     """Most of the time of one call went into compiling the guard's own modules again. Their compiled form is now
     kept in `<project>/.git/agent-guard.pycache` and loaded from there. Nothing is written next to the sources, and a
@@ -40,7 +50,8 @@ def use_bytecode_cache():
     refuses to let the agent write to a folder of that name, wherever it lies (AG-SELF-JOURNAL). Python checks each
     kept file against the size and the time of its source, so a changed guard is compiled again; a file marked "do
     not compare with the source" is compared all the same. Only a real `.git` folder is used: not a link, and not the
-    file a `git worktree` copy has there (it names a folder, and the agent can write that file). Otherwise, or with
+    file a `git worktree` copy has there (it names a folder, and the agent can write that file). A cache folder that
+    another user owns, or that others may write to, is not used either. Otherwise, or with
     AGENT_GUARD_NO_CACHE set, there is no cache: every call compiles, as before. Deleting the folder is always safe."""
     sys.pycache_prefix = os.path.join(os.path.abspath(__file__), "no-cache")  # below a file: a place that cannot exist
     try:
@@ -53,7 +64,8 @@ def use_bytecode_cache():
         return
     git_folder = os.path.join(project, ".git")
     cache = os.path.join(git_folder, CACHE_NAME)
-    if os.path.isdir(git_folder) and not os.path.islink(git_folder) and not os.path.islink(cache):
+    if os.path.isdir(git_folder) and not os.path.islink(git_folder) and not os.path.islink(cache) \
+            and cache_is_ours(cache):
         sys.pycache_prefix = cache
         sys.dont_write_bytecode = False
 

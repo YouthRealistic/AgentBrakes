@@ -10,6 +10,7 @@ It is not a PowerShell parser. Script blocks and parentheses are read as plain s
 followed only when it is set to a plain text on the same command, and a command built from pieces is not seen at
 all (see THREAT_MODEL.md: the guard is for mistakes, not for a command that hides). Standard library only.
 """
+import os
 import re
 import shlex
 
@@ -20,8 +21,17 @@ from guard_parse import fold, gpath
 LIST = "\x00"  # stands for an unquoted comma inside one word: `src, docs` is one word that names two folders
 REMOVE = ("remove-item", "ri", "rm", "rmdir", "del", "erase", "rd")
 READ = ("get-content", "gc", "cat", "type", "select-string", "sls")
-WRITE = ("set-content", "add-content", "clear-content", "out-file")
-MOVE = ("move-item", "mi", "mv", "move", "rename-item", "rni", "ren")
+WRITE = ("set-content", "add-content", "clear-content", "out-file", "tee-object", "tee")
+MAKE = ("new-item", "ni", "mkdir", "md")
+UNPACK = ("expand-archive",)
+FETCH = ("iwr", "irm", "invoke-webrequest", "invoke-restmethod", "curl", "wget")  # `-OutFile` names a file they write
+SHELLS = ("bash", "sh", "zsh", "dash")  # `bash -c "text"`: the text is a command of that shell
+POWERSHELLS = ("pwsh", "powershell")
+START = ("start-process", "saps", "start")
+# Parameters that take a value, for the commands that write (the word after them is not the file written).
+WRITE_VALUES = ("value", "encoding", "inputobject", "destination", "newname", "destinationpath", "itemtype", "type",
+                "name", "outfile", "uri", "method", "headers", "body", "useragent", "variable")
+MOVE =("move-item", "mi", "mv", "move", "rename-item", "rni", "ren")
 COPY = ("copy-item", "cpi", "cp", "copy")
 LISTING = ("get-childitem", "gci", "ls", "dir", "get-item", "gi")
 CHANGE_FOLDER = ("set-location", "sl", "cd", "chdir", "push-location", "pushd")
@@ -156,6 +166,17 @@ def split(command):
     return statements
 
 
+def environment_value(name):
+    """A variable of the environment the hook itself runs in, by its name in any case (PowerShell does not tell the
+    cases apart). None for one that is not set, that looks like a secret, or whose value is no plain text."""
+    if SECRET_VAR.search(name):
+        return None
+    value = os.environ.get(name)
+    if value is None:
+        value = next((v for k, v in os.environ.items() if k.lower() == name.lower()), None)
+    return value if value and len(value) < 4096 and not re.search(r"[$`\x00\x01]", value) else None
+
+
 def blank_quotes(command):
     """The command with the text inside quotes removed: a pattern then matches commands, not words somebody prints."""
     return re.sub(r"'[^']*'|\"[^\"]*\"", "''", command.translate(CURLY_QUOTES))
@@ -177,7 +198,10 @@ class Reader:
                 return self.g.home
             if name == "pwd" and self.here:
                 return self.here
-            return self.variables.get(name, match.group(0))
+            value = self.variables.get(name)
+            if name.startswith("env:") and name not in self.variables:  # never set in this command: the real value
+                value = environment_value(name[4:])
+            return match.group(0) if value is None else value
         word = re.sub(r"(?<!\x01)\$(?:\{([\w:]+)\}|((?:env:)?\w+))", put, word)
         return word.replace("\x01", "")
 
@@ -240,6 +264,11 @@ class Reader:
         if not targets and piped_from is not None:
             targets, recursive = piped_from[0], recursive or piped_from[1]
         for word in targets:
+            for part in word.split(LIST) if recursive else ():
+                # The whole folder a variable of the environment names, or the folder above it, and the variable is
+                # not set where the guard runs: nobody can say what would be deleted.
+                if "\x01" not in part and re.fullmatch(r"\$\{?env:\w+\}?(?:[\\/]+\.\.)*[\\/]*", self.value_of(part), re.I):
+                    self.g.add("AG-PATH-UNKNOWN-FORM", part)
             for target in self.paths(word):
                 for rule, detail in classify_write(self.g, target, self.here):
                     self.g.add(rule, detail)
@@ -266,16 +295,126 @@ class Reader:
 
     def check_write(self, name, words):
         """A file a command writes, moves or renames: the same rules as a write by a file tool."""
-        _, targets, values = self.arguments(words, value_names=("value", "encoding", "inputobject", "destination", "newname"))
+        names = WRITE_VALUES + (("o",) if name in ("curl", "wget") else ())  # the real curl: `-o file`
+        _, targets, values = self.arguments(words, value_names=names)
         if name in COPY:  # the source of a copy is only read
             targets = [values["destination"]] if "destination" in values else targets[1:2]
         elif name in WRITE:
             targets = targets[:1]
+        elif name in UNPACK:  # the archive is only read; what is written is the folder it is unpacked into
+            into = values.get("destinationpath") or values.get("destination")
+            targets = [into] if into else targets[1:2]
+        elif name in FETCH:
+            targets = [values[k] for k in ("outfile", "o") if k in values]
+        elif name in MAKE:
+            pass  # every folder or file named
         else:
             targets = targets + [values[k] for k in ("destination",) if k in values]
         for word in targets:
             for target in self.paths(word):
                 self.g.extend(classify_write(self.g, target, self.here))
+
+    def check_set_item(self, words):
+        """`Set-Item Env:HUSKY 0`: the other spelling of `$env:HUSKY = 0`."""
+        _, targets, values = self.arguments(words, path_names=("path", "literalpath"), value_names=("value",))
+        if not targets:
+            return
+        place = self.value_of(targets[0]).lower()
+        value = values.get("value") or (targets[1] if len(targets) > 1 else "")
+        if place.startswith("env:") and place[4:] in HOOK_RUNNERS and re.fullmatch(r"0|\$false|false", value, re.I):
+            self.hook_runner_off = True
+        if place.startswith("env:"):
+            self.variables[place] = value if value and "$" not in value and LIST not in value else None
+
+    def check_nested(self, name, words, depth):
+        """A command handed to another shell: `bash -c "..."`, `wsl ...`, `cmd /c ...`, `pwsh -Command "..."`,
+        `Start-Process program -ArgumentList ...`. The inner command is read like one typed here. A command for
+        PowerShell that is encoded (`-EncodedCommand`) cannot be read: a person decides."""
+        plain = [w.replace("\x01", "") for w in words]
+        if depth >= 3:
+            return
+        if name in SHELLS:
+            at = next((i for i, w in enumerate(plain) if re.fullmatch(r"-[a-z]*c", w)), None)
+            if at is not None and at + 1 < len(plain):
+                self.g.check_bash(plain[at + 1].replace(LIST, ","), self.here)
+        elif name == "wsl":
+            i = 0
+            while i < len(plain) and plain[i].startswith("-"):
+                i += 2 if plain[i] in ("-d", "--distribution", "-u", "--user", "--cd") else 1
+            if plain[i:]:
+                self.g.check_bash(" ".join(shlex.quote(w.replace(LIST, ",")) for w in plain[i:]), self.here)
+        elif name == "cmd":
+            at = next((i for i, w in enumerate(plain) if w.lower().startswith(("/c", "/k"))), None)
+            if at is None:
+                return
+            inner = [w for w in [plain[at][2:]] + plain[at + 1:] if w]  # `/c"text"` glues the text to the switch
+            # cmd cuts at `&`, `&&`, `||` and `|` wherever they stand, glued to a word or not.
+            inner = [piece for w in inner for piece in re.sub(r"(&&|\|\||&|\|)", r" \1 ", w).split()]
+            if not inner:
+                return
+            part = []
+            for word in inner + ["&"]:  # cmd joins commands with `&`, `&&`, `||` and `|`: each one is looked at
+                if word not in ("&", "&&", "||", "|"):
+                    part.append(word)
+                    continue
+                if part and part[0].lower() in ("rd", "rmdir", "del", "erase") and any(w.lower() == "/s" for w in part[1:]):
+                    # cmd's own recursive delete: the same check as `Remove-Item -Recurse`
+                    self.check_remove("rd", ["-Recurse"] + [w for w in part[1:] if not re.fullmatch(r"/[A-Za-z]", w)], None)
+                elif part:
+                    self.g.check_bash(" ".join(w.replace(LIST, ",") for w in part), self.here)
+                part = []
+        elif name in POWERSHELLS:
+            def kind(word):
+                """'encoded', 'command', 'file' or 'value' (an option that takes one) for an option; '' for another."""
+                option = (self.parameter(word) or ("", None))[0]
+                if option in ("e", "ec") or (len(option) >= 2 and "encodedcommand".startswith(option)):
+                    return "encoded"
+                if option and "command".startswith(option):
+                    return "command"
+                if option and "file".startswith(option):
+                    return "file"
+                if option in takes_value or any(len(option) >= 3 and full.startswith(option) for full in takes_value):
+                    return "value"
+                return ""
+            takes_value = ("executionpolicy", "ep", "ex", "workingdirectory", "wd", "windowstyle", "w", "wi", "version",
+                           "v", "configurationname", "config", "inputformat", "if", "inp", "outputformat", "of", "o",
+                           "psconsolefile", "custompipename", "settingsfile", "settings")
+            def run(words_of_text):
+                text = " ".join(w.replace(LIST, ",") for w in words_of_text)
+                self.statements(text, depth + 1)
+                check_download(self.g, text)
+            # The options of the program itself stand in front of the first bare word. Behind it everything is the
+            # command (Windows PowerShell) or the arguments of a script file (`pwsh`).
+            i = 0
+            while i < len(plain):
+                found = kind(plain[i]) if self.parameter(plain[i]) else "bare"
+                if found == "encoded":
+                    self.g.add("AG-DECODE-PIPE-SHELL", "an encoded command for PowerShell (-EncodedCommand)")
+                    return
+                if found == "command":
+                    run(plain[i + 1:])
+                    return
+                if found == "file":
+                    return
+                if found == "bare":
+                    if name == "powershell":
+                        run(plain[i:])
+                    # The bare word may have been the value of an option the guard does not know: a `-Command`
+                    # behind it is read as well. Reading too much only adds a question, never takes one away.
+                    later = next((k for k in range(i + 1, len(plain)) if kind(plain[k]) == "command"), None)
+                    if later is not None:
+                        run(plain[later + 1:])
+                    return
+                i += 2 if found == "value" else 1
+        elif name in START:
+            _, targets, values = self.arguments(words, path_names=("filepath",), value_names=(
+                "argumentlist", "args", "workingdirectory", "verb", "windowstyle", "credential",
+                "redirectstandardoutput", "redirectstandarderror", "redirectstandardinput"))
+            if not targets:
+                return
+            given = values.get("argumentlist") or values.get("args") or (targets[1] if len(targets) > 1 else "")
+            # One text or a list of words: both are what the program gets on its command line.
+            self.statements(" ".join([targets[0]] + given.split(LIST)).replace("\x01", ""), depth + 1)
 
     def check_policy(self, words):
         _, targets, values = self.arguments(words, path_names=(), value_names=("executionpolicy", "scope"))
@@ -311,7 +450,7 @@ class Reader:
             return None
         name = found.group(1).lower()
         if len(rest) != 1:
-            self.variables.pop(name, None)
+            self.variables[name] = None  # set to something the guard cannot follow: unknown from here on
             return rest
         value = rest[0]
         if name.startswith("env:") and name[4:] in HOOK_RUNNERS and re.fullmatch(r"0|\$false|false", value, re.I):
@@ -319,10 +458,15 @@ class Reader:
         if "$" not in value and LIST not in value:
             self.variables[name] = value
         else:
-            self.variables.pop(name, None)
+            self.variables[name] = None
         return []
 
     def read(self, command):
+        self.statements(command)
+        if self.hook_runner_off and self.git_seen:
+            self.g.add("AG-BYPASS-HOOKRUNNER", "$env:HUSKY = 0")
+
+    def statements(self, command, depth=0):
         for stages in split(command):
             piped_from = None
             for number, (words, raw) in enumerate(stages):
@@ -333,13 +477,14 @@ class Reader:
                         if not words:
                             break
                 name = re.sub(r"\.exe$", "", words[0].lower())
+                program = gpath.basename(name.replace("\\", "/"))  # `C:\Windows\System32\cmd.exe` is `cmd`
                 rest = words[1:]
                 self.g.safely(self.check_environment, name, rest)
                 for k, word in enumerate(rest[:-1]):  # `... > file`
                     if word == ">":
                         for target in self.paths(rest[k + 1]):
                             self.g.extend(classify_write(self.g, target, self.here))
-                if gpath.basename(name.replace("\\", "/")) == "git":
+                if program == "git":
                     self.git_seen = True
                     # Rebuilt from the words PowerShell would see (escapes and quotes already taken off), and
                     # checked from the folder this command has stepped into, not the one the session started in.
@@ -350,8 +495,16 @@ class Reader:
                     self.g.safely(self.check_remove, name, rest, piped_from)
                 elif name in READ:
                     self.g.safely(self.check_read, rest)
-                elif name in WRITE or name in MOVE or name in COPY:
+                elif name in WRITE or name in MOVE or name in COPY or name in MAKE or name in UNPACK or name in FETCH:
                     self.g.safely(self.check_write, name, rest)
+                    if program in ("curl", "wget"):  # the real programs have their own options (`--output`, `-o file`)
+                        line = " ".join(shlex.quote(w.replace(LIST, ",").replace("\x01", "").replace("\\", "/"))
+                                        for w in [program] + rest)
+                        self.g.check_bash(line, self.here)
+                elif name in ("set-item", "si"):
+                    self.g.safely(self.check_set_item, rest)
+                elif program in SHELLS or program in POWERSHELLS or program in ("wsl", "cmd") or name in START:
+                    self.g.safely(self.check_nested, name if name in START else program, rest, depth)
                 elif name == "set-executionpolicy":
                     self.g.safely(self.check_policy, rest)
                 elif name in CHANGE_FOLDER:
@@ -365,8 +518,6 @@ class Reader:
                     piped_from = (targets, any("recurse".startswith(s) for s in switches)) if targets else None
                 elif name not in PASS_ALONG:
                     piped_from = None
-        if self.hook_runner_off and self.git_seen:
-            self.g.add("AG-BYPASS-HOOKRUNNER", "$env:HUSKY = 0")
 
 
 def check_download(guard, command):

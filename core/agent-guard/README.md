@@ -32,7 +32,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 698 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 758 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -105,7 +105,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-PS-EXECUTION-POLICY` | ask | self-protection | PowerShell: `Set-ExecutionPolicy Bypass` or `Unrestricted` for the user or the machine (for one process, `-Scope Process`, it passes) |
 | `AG-ERROR-INTERNAL` | ask | error | the guard could not finish its check (see `on_error`) |
 | `AG-INPUT-TOO-LONG` | ask | too-long | a command longer than the guard reads in time: over 50 000 characters or 100 here-documents (see "When the guard itself fails") |
-| `AG-PATH-UNKNOWN-FORM` | ask | unknown-path | a path written in a form the guard cannot place on a disk (Windows only: another computer `\\server\share`, a volume or device name `\\?\Volume{...}`, a data stream `file::$DATA`, a name ending in a dot, a path relative to a drive `C:x`, a folder of Git Bash alone such as `/usr`) |
+| `AG-PATH-UNKNOWN-FORM` | ask | unknown-path | a path written in a form the guard cannot place on a disk (Windows only: another computer `\\server\share`, a volume or device name `\\?\Volume{...}`, a data stream `file::$DATA`, a name ending in a dot, a path relative to a drive `C:x`, a folder of Git Bash alone such as `/usr`); in PowerShell on any system, a recursive delete of the whole folder a `$env:` variable names when that variable is not set where the guard runs |
 
 `python3 guard_cli.py rules` prints this table from the code, and `selftest.py` fails if the code and this
 README ever disagree on which rules exist.
@@ -195,7 +195,10 @@ about 25). The launcher keeps their compiled form in `<git folder>/agent-guard.p
   file that names a folder, and the agent can write that file), or a project without a git folder gets no cache:
   every call compiles, as before.
   `AGENT_GUARD_NO_CACHE=1` in the environment of the hook switches the cache off.
+- A cache folder that another user owns, or that others may write to, is not used (macOS and Linux).
 - It is as trustworthy as the git folder itself: a program that can write into `.git` could also replace a hook there.
+  The guard stops the agent's own ways in: a write, a copy, `mkdir`, and an archive unpacked there (`tar -C`,
+  `unzip -d`, `Expand-Archive`). A script that writes there is not seen (see THREAT_MODEL.md).
 
 ## When the guard itself fails
 
@@ -269,8 +272,8 @@ where the hook was never called gets a warning: installed is not alive.
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 698 samples today: 268 to deny,
-136 to ask, 294 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 758 samples today: 298 to deny,
+140 to ask, 320 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
@@ -321,12 +324,19 @@ Still not stopped:
   Bash checks); `$env:HUSKY = 0` in front of git; a download that is run unread (`iwr ... | iex`, `iex (irm ...)`,
   a script block made from a download); a secret file printed (`Get-Content .env`, `Select-String -Path .env`); the
   environment or a secret variable printed; a write, move or delete of the gates, the hooks or the settings
-  (`Set-Content`, `Out-File`, `>`, `Move-Item`, `Remove-Item`). One rule is PowerShell's own:
-  `AG-PS-EXECUTION-POLICY`. It is not a PowerShell parser: script blocks and parentheses are read as statement
-  borders, a variable is followed only when the same command sets it to a plain text, and .NET calls
-  (`[IO.Directory]::Delete`), `-EncodedCommand`, `cmd /c`, disk commands, SQL and cloud commands inside PowerShell
-  are not looked at. Checked by the bench and the self-test with PowerShell events on macOS and Linux; not yet run
-  with a live PowerShell tool on Windows.
+  (`Set-Content`, `Out-File`, `Tee-Object`, `New-Item`, `mkdir`, `>`, `Move-Item`, `Remove-Item`, the folder of
+  `Expand-Archive`, the `-OutFile` of a download). A command handed to another shell is read like one typed here:
+  `bash -c "..."`, `wsl ...`, `pwsh -Command "..."`, `powershell "..."`, `Start-Process program -ArgumentList ...`,
+  and `cmd /c ...` for git, Unix-style commands and cmd's own recursive deletes (`rd /s`, `del /s`); other cmd
+  commands are not read. An encoded command
+  (`powershell -EncodedCommand`) cannot be read and is asked about (`AG-DECODE-PIPE-SHELL`). A variable of the
+  environment (`$env:NAME`) is filled in from the environment the hook runs in, unless the command sets it; a recursive delete of the whole
+  folder such a variable names, or of the folder above it, is asked about when the variable is not set there
+  (`AG-PATH-UNKNOWN-FORM`). One rule is PowerShell's own: `AG-PS-EXECUTION-POLICY`. It is not a PowerShell parser:
+  script blocks and parentheses are read as statement borders, any other variable is followed only when the same
+  command sets it to a plain text, and .NET calls (`[IO.Directory]::Delete`), disk commands, SQL and cloud commands
+  inside PowerShell are not looked at. Checked by the bench and the self-test with PowerShell events on macOS, Linux
+  and Windows; not yet run with a live PowerShell tool on Windows.
 - **Every way a file can be read.** Reading `.env` and keys is asked about with Read, Grep and the usual shell readers
   (`cat`, `less`, `head`, `grep`, `jq`, `diff` and more), and a one-line script that names the file
   (`python3 -c "open('.env')..."`). A recursive search of a whole folder (`grep -r KEY .`, or Grep on the project folder)
@@ -359,7 +369,7 @@ Still not stopped:
 - **SQL and cloud commands outside the shortlist**, and SQL in a script file, an input file (`psql -f`) or a client
   other than `psql`, `mysql`, `sqlite3` and a few more.
 - **cmd** commands are not parsed, and **PowerShell** is read only for the short list above ("Where a rule applies").
-  Git Bash and WSL commands are parsed in full. The PowerShell reader has not been run on Windows yet.
+  Git Bash and WSL commands are parsed in full. The PowerShell reader is checked on Windows by the bench in CI; it has not been run there with a live PowerShell tool yet.
 - **Unusual git location options** (`-C` together with `--work-tree` or `--git-dir`, in any order): the folder the hook
   works out may differ from the one git uses.
 - **A very fast or parallel burst of calls** may lose a count in the call counter (the counter is a plain file); the

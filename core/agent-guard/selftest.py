@@ -412,6 +412,9 @@ def check_windows_spellings(base, home):
         "a path relative to the drive (C:.git)": ("Write", {"file_path": "%s:.git\\hooks\\pre-commit" % drive}),
         "a folder name with a dot at its end (.git.)": ("Write", {"file_path": project + "\\.git.\\hooks\\pre-commit"}),
         "a data stream (::$DATA)": ("Write", {"file_path": project + "\\.git\\hooks\\pre-commit::$DATA"}),
+        "the compiled-code folder with a dot at its end": ("Write", {"file_path": project + "\\.git\\agent-guard.pycache.\\guard_core.pyc"}),
+        "the compiled-code folder with a space at its end": ("Write", {"file_path": project + "\\.git\\agent-guard.pycache \\guard_core.pyc"}),
+        "the compiled-code folder as a data stream": ("Write", {"file_path": project + "\\.git\\agent-guard.pycache::$INDEX_ALLOCATION\\guard_core.pyc"}),
         "a Git Bash folder that is no drive (/usr)": ("Write", {"file_path": "/usr/local/notes.txt"}),
         "another computer, in a command": ("Bash", {"command": "rm -rf //fileserver/share%s" % src}),
     }
@@ -419,6 +422,24 @@ def check_windows_spellings(base, home):
         code, out = call(project, tool, payload, home)
         report(decision_of(out) == "ask" and "[AG-PATH-UNKNOWN-FORM]" in reason_of(out),
                "planted spelling: %s is a question for a person, not a pass" % name, out or "pass")
+    # The short name of the compiled-code folder (`AGENT-~1.PYC`, where the disk keeps such names) is the same folder.
+    cache = os.path.join(project, ".git", "agent-guard.pycache")
+    os.makedirs(cache, exist_ok=True)
+    short = ""
+    try:
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(cache, buffer, 1024):
+            short = buffer.value
+    except Exception:
+        short = ""
+    if short and os.path.basename(short).lower() != "agent-guard.pycache":
+        code, out = call(project, "Write", {"file_path": short + "\\guard_core.pyc"}, home)
+        report(decision_of(out) == "deny" and "[AG-SELF-JOURNAL]" in reason_of(out),
+               "planted spelling: the compiled-code folder under its short name (%s) is stopped like the plain path"
+               % os.path.basename(short), out or "pass")
+    else:
+        print("  (skipped: this disk keeps no short names) the compiled-code folder under its short name is stopped")
     strict = make_project(base, "spellings-strict", {"strictness": "strict"})
     code, out = call(strict, "Write", {"file_path": "\\\\fileserver\\share\\x.txt"}, home)
     report(decision_of(out) == "deny" and "[AG-PATH-UNKNOWN-FORM]" in reason_of(out),
@@ -572,6 +593,28 @@ def check_bytecode_cache(base, home):
     report('        _imp.check_hash_based_pycs = "always"\n' in text and decision_of(out) == "pass",
            "compiled code: the planted fault (a launcher that trusts such a file) loads it and lets the bypass through, "
            "so the check can fail", out)
+    if os.name != "nt":
+        marker = " \\\n            and cache_is_ours(cache):\n"
+        open_project = make_project(base, "bytecode-open", {})
+        open_cache = os.path.join(open_project, ".git", "agent-guard.pycache")
+        os.makedirs(open_cache)
+        os.chmod(open_cache, 0o777)
+        folder, hook = copy_of("open-cache-folder")
+        code, out = call(open_project, "Bash", bypass, home, hook=hook)
+        report(decision_of(out) == "deny" and not compiled_files(open_cache),
+               "compiled code: a cache folder that others may write to is not used", "%s %s" % (out[:200], compiled_files(open_cache)))
+        folder, hook = copy_of("launcher-trusts-open-folder")
+        launcher = os.path.join(folder, "agent_guard.py")
+        with open(launcher, encoding="utf-8") as handle:
+            text = handle.read()
+        with open(launcher, "w", encoding="utf-8") as handle:
+            handle.write(text.replace(marker, ":\n"))
+        code, out = call(open_project, "Bash", bypass, home, hook=hook)
+        report(marker in text and compiled_files(open_cache) != [],
+               "compiled code: the planted fault (a launcher that does not look at who may write to the folder) uses "
+               "it, so the check can fail", str(compiled_files(open_cache)))
+    else:
+        skipped("compiled code: a cache folder that others may write to is not used")
     plain = make_project(base, "bytecode-off", {})
     os.environ["AGENT_GUARD_NO_CACHE"] = "1"
     try:

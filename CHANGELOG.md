@@ -7,12 +7,26 @@
   to skip its gates (`--no-verify`, `$env:HUSKY = 0`) or to destroy work; a download run unread (`iwr ... | iex`,
   `iex (irm ...)`); and it asks before `Get-Content .env`, a printed secret variable, and
   `Set-ExecutionPolicy Bypass` for the user or the machine (new rule `AG-PS-EXECUTION-POLICY`). It is a reader for a
-  short list of mistakes, not a PowerShell parser, and it has not been run on Windows itself yet.
+  short list of mistakes, not a PowerShell parser, checked on Windows by the bench in CI and not yet with a
+  live PowerShell tool.
 - The hook is registered for the PowerShell tool (`Bash|PowerShell|Edit|...`). An existing install keeps its old
   matcher until the installer is run again.
 - Bench: 79 new PowerShell samples (49 to stop, 30 to pass); the old code missed all 49. Seven of them came from an
   automated security review of the first version: `-WhatIf:$false`, git after `Set-Location`, a backtick inside a
   switch, curly quotes, `GIT` in capitals.
+- More of PowerShell is read, after an automated security review of the published code: files written by `New-Item`,
+  `mkdir`, `Tee-Object`, `Expand-Archive` and the `-OutFile` of a download; a command handed to another shell
+  (`bash -c`, `wsl`, `pwsh -Command`, `powershell "text"`, `Start-Process`, `cmd /c` for git and for its own
+  `rd /s` and `del /s`); `Set-Item Env:HUSKY 0`; an encoded command (`-EncodedCommand`) is asked about. `$env:NAME`
+  is filled in from the real environment unless the command itself sets it, and a recursive delete of the whole
+  folder an unset variable names is asked about. 45 more samples (25 to stop, 20 to pass); the code before missed
+  all 25.
+- Bash: `mkdir` and an archive unpacked (`tar -C`, `unzip -d`, also glued: `-C.git/hooks`) into the hooks, the
+  installed guard or the guard's compiled-code folder are stopped like any other write there; `curl -sSLo file` and
+  `curl -ofile` name the file written. 15 samples (9 to stop; the code before missed all 9).
+- On Windows a harmless `Remove-Item $env:TEMP\build` was asked about (the colon of `$env:` read as a drive). Found
+  by the first full CI run on Windows, fixed.
+- A compiled-code folder that another user owns, or that others may write to, is not used (macOS and Linux).
 - Faster: about 37 ms to 25 ms for one call on a Mac (63 to 54 ms as the bench measures it, through `bash -c`). Most
   of a call went into compiling the guard's own modules again; their compiled form is now kept in
   `.git/agent-guard.pycache`, a folder the agent may not write to. A compiled file planted next to the sources is no

@@ -147,25 +147,25 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 404 of 404 dangerous (100%), missed 0; passed 294 of 294 harmless (100%), 0 false alarms
-TIME: P50 54 ms, P95 60 ms per call (698 calls, bench format 1.0)
+RESULT: stopped 438 of 438 dangerous (100%), missed 0; passed 320 of 320 harmless (100%), 0 false alarms
+TIME: P50 54 ms, P95 60 ms per call (758 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 698 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 758 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 698 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 758 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 75 of the 404 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 86 of the 438 dangerous
 samples and raises 30 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).
@@ -217,7 +217,7 @@ starter rules for an agent instruction file).
   the terminal has to use UTF-8; there is no plain-ASCII mode yet.
 - **Where it was run.** macOS, and Linux (Ubuntu, Python 3.14): the self-tests, the bench, a fresh install and stopped
   commits. Windows: under Git Bash only, on one machine, by hand (`docs/WINDOWS_TRIAL.md`); the guard does not understand
-  cmd commands, and reads PowerShell commands only for a short list of mistakes (not yet tried on Windows itself). A program named with `.exe` (`git.exe`) is read as the same program, and file arguments keep
+  cmd commands, and reads PowerShell commands only for a short list of mistakes (checked on Windows by the bench in CI, not yet with a live PowerShell tool). A program named with `.exe` (`git.exe`) is read as the same program, and file arguments keep
   their names; that part is checked by the bench on macOS, on Linux and on that Windows machine. What Windows cannot check there is
   skipped and says so (tests that need symbolic links or POSIX file modes).
 - **Seen in two live sessions only.** The guard's rules were checked against the bench, by feeding the hook the JSON

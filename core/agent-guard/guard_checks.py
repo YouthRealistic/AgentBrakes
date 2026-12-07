@@ -131,8 +131,13 @@ def permission_targets(name, args):
 def written_tokens(name, args, seg):
     """The command-line words that name files this command writes, deletes, moves or re-modes."""
     pos = positional(args)
-    if name in ("rm", "unlink", "rmdir", "shred", "mv", "tee", "truncate", "touch"):
+    if name in ("rm", "unlink", "rmdir", "shred", "mv", "tee", "truncate", "touch", "mkdir"):
         return pos
+    if name in ("tar", "bsdtar", "gtar", "unzip"):  # the folder an archive is unpacked into
+        into = ("-d",) if name == "unzip" else ("-C", "--directory", "--cd")
+        out = [args[i + 1] for i, token in enumerate(args[:-1]) if token in into]
+        out += [t[2:] for t in args if t.startswith(into[0]) and len(t) > 2]  # glued: `-C.git/hooks`, `-d.agent-core`
+        return out + [t.split("=", 1)[1] for t in args if t.startswith(("--directory=", "--cd="))]
     if name in ("chmod", "chown", "chgrp"):
         return permission_targets(name, args)
     if name in ("cp", "install", "ln", "rsync"):
@@ -153,8 +158,21 @@ def written_tokens(name, args, seg):
     if name in ("curl", "wget"):
         out = []
         for i, token in enumerate(args):
-            if token in ("-o", "--output", "-O", "--output-document") and i + 1 < len(args):
+            if token in ("--output", "--output-document") and i + 1 < len(args):
                 out.append(args[i + 1])
+            elif re.match(r"-[A-Za-z]", token):
+                # A bundle of short options is read letter by letter, the way the program reads it. At the letter
+                # that names the file written, the rest of the word is the file, or the next word when nothing is
+                # left (`-o file`, `-sSLo file`, `-ofile`). Another letter that takes a value ends the bundle: the
+                # rest is its value (`-H"Accept: ..."`). curl's `-O` takes no value; wget's `-O` and `-o` both write.
+                writes, valued = ("o", "AbcCdDeEFhHKmPQrtTuUwxXyYz") if name == "curl" else ("Oo", "aABDeEiIlPQRtTUwX")
+                for at, letter in enumerate(token[1:], 2):
+                    if letter in writes:
+                        if token[at:] or i + 1 < len(args):
+                            out.append(token[at:] or args[i + 1])
+                        break
+                    if letter in valued:
+                        break
             elif token.startswith(("--output=", "--output-document=")):
                 out.append(token.split("=", 1)[1])
         return out
