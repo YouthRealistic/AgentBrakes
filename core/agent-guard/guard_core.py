@@ -136,6 +136,14 @@ def load_settings(project_dir, cwd):
     return settings, isinstance(section, dict) and bool(settings["protected_paths"]), root
 
 
+RSYNC_SHORT_VALUE = ("-e", "-f", "-T", "-B", "-M")
+RSYNC_LONG_VALUE = ("--rsh", "--exclude", "--include", "--filter", "--exclude-from", "--include-from", "--files-from",
+                    "--backup-dir", "--suffix", "--log-file", "--temp-dir", "--partial-dir", "--link-dest",
+                    "--compare-dest", "--copy-dest", "--rsync-path", "--chmod", "--chown", "--usermap", "--groupmap",
+                    "--password-file", "--out-format", "--log-file-format", "--max-size", "--min-size", "--timeout",
+                    "--contimeout", "--port", "--bwlimit", "--remote-option", "--info", "--debug", "--skip-compress")
+
+
 class Guard:
     def __init__(self, cwd, project_dir):
         self.cwd = gpath.realpath(gpath.normpath(to_guard(cwd)))
@@ -350,6 +358,37 @@ class Guard:
             elif self.is_protected(path):
                 self.add("AG-FS-RM-PROTECTED", target)
 
+    def check_rsync_delete(self, seg, base):
+        """`rsync --delete SRC DEST` deletes in DEST everything SRC lacks: an empty or wrong source wipes DEST."""
+        s = strip_wrappers(seg)
+        if not s or gpath.basename(s[0]) != "rsync":
+            return
+        places, flags, end, skip = [], [], False, False
+        for token in s[1:]:
+            if skip:
+                skip = False
+            elif end or token == "-" or not token.startswith("-"):
+                places.append(token)
+            elif token == "--":
+                end = True
+            else:
+                flags.append(token)
+                # an option that takes its value as the next word: `-e ssh`, `--exclude .keep`
+                skip = token in RSYNC_SHORT_VALUE or token in RSYNC_LONG_VALUE
+        if not any(re.fullmatch(r"--del(ete(-[a-z]+)?)?", t) for t in flags):
+            return
+        if any(t == "--dry-run" or re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", t) for t in flags):
+            return
+        if len(places) < 2:
+            return
+        self.folder_rules_used = True
+        dest = places[-1]
+        if dest.startswith("rsync://") or re.match(r"^[^/]*:", dest):
+            return  # another machine
+        path = self.resolve(dest.rstrip("/") or "/", base)
+        if path is not None and self.is_protected(path):
+            self.add("AG-FS-RSYNC-DELETE", dest)
+
     def git_place(self, seg, base):
         """The folder git will act in: `-C path`, `--work-tree`, `GIT_DIR` or the current one."""
         i = next((k for k, t in enumerate(seg) if is_git(t)), None)
@@ -411,7 +450,7 @@ class Guard:
         # (reset, clean, whole-tree checkout/restore, stash clear, branch deletion), not for `git status`.
         wipes = (sub in ("reset", "clean")
                  or (sub in ("checkout", "restore") and any(t in (".", ":/", "./") for t in args if not t.startswith("-")))
-                 or (sub == "stash" and args[:1] == ["clear"])
+                 or (sub == "stash" and args[:1] in (["clear"], ["drop"]))
                  or (sub == "branch" and ("d" in short or "D" in short or any(t.startswith("--d") for t in flags))))
         if wipes:
             self.folder_rules_used = True
@@ -429,6 +468,8 @@ class Guard:
                 self.add("AG-GIT-DISCARD-ALL", "git %s ." % sub)
         elif sub == "stash" and args[:1] == ["clear"]:
             self.add("AG-GIT-STASH-CLEAR", "")
+        elif sub == "stash" and args[:1] == ["drop"]:
+            self.add("AG-GIT-STASH-DROP", " ".join(args[1:2]))
         elif sub == "branch":
             delete = "d" in short or "D" in short or any(re.fullmatch(r"--d(e(l(e(t(e)?)?)?)?)?", t) for t in flags)
             force = "f" in short or "D" in short or any(re.fullmatch(r"--f(o(r(c(e)?)?)?)?", t) for t in flags)
@@ -503,6 +544,7 @@ class Guard:
                     here = moved if moved is not None else (None if self.is_scratch(here) else here)
                 continue
             self.safely(self.check_rm, seg, here)
+            self.safely(self.check_rsync_delete, seg, here)
             self.safely(self.check_git_danger, seg, here)
             self.safely(guard_checks.check_segment, self, seg, here)
             self.safely(guard_insurance.check_segment, self, seg, here)

@@ -25,6 +25,7 @@ RULES = {
     "AG-GIT-CLEAN": ("deny", "git-destructive", "git clean -f in a guarded folder"),
     "AG-GIT-DISCARD-ALL": ("deny", "git-destructive", "throws away all edits in the working folder"),
     "AG-GIT-STASH-CLEAR": ("deny", "git-destructive", "git stash clear"),
+    "AG-GIT-STASH-DROP": ("ask", "git-destructive", "git stash drop throws away saved work"),
     "AG-GIT-BRANCH-FORCE-DELETE": ("deny", "git-destructive", "forced branch deletion (git branch -D)"),
     "AG-GIT-ADD-ALL": ("deny", "git-destructive", "git add -A / git add . (commit by paths instead)"),
     "AG-GIT-REWRITE-HISTORY": ("deny", "git-destructive", "git filter-branch / filter-repo rewrites all history"),
@@ -33,6 +34,7 @@ RULES = {
     "AG-GIT-WORKTREE-FORCE": ("deny", "git-destructive", "git worktree remove --force drops uncommitted work"),
     # --- files, disks, permissions -------------------------------------------------------------
     "AG-FS-RM-PROTECTED": ("deny", "fs-destructive", "rm -r of a protected folder"),
+    "AG-FS-RSYNC-DELETE": ("deny", "fs-destructive", "rsync --delete into a protected folder deletes what the source lacks"),
     "AG-FS-RM-WILDCARD": ("deny", "fs-destructive", "rm -r of everything in the working folder"),
     "AG-FS-FIND-DELETE": ("deny", "fs-destructive", "find ... -delete / -exec rm with no filter"),
     "AG-FS-FIND-DELETE-FILTERED": ("ask", "fs-destructive", "find ... -delete / -exec rm in the project"),

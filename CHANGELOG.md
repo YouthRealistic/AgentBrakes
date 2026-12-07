@@ -2,10 +2,18 @@
 
 ## 1.1.0
 
+- `bash core/try.sh`: try AgentBrakes in about a minute. It makes a throw-away repository in a temporary folder,
+  installs AgentBrakes there, shows three stops (a key in a commit, `git commit --no-verify`, `rm -rf src`) and removes
+  the folder. It also runs on GitHub for every push.
+- Two new guard rules, found by giving a separate agent the task of writing 80 commands a hurried agent would type:
+  `rsync --delete` into a protected folder or the project root is stopped (`AG-FS-RSYNC-DELETE`), and `git stash drop`
+  asks first (`AG-GIT-STASH-DROP`). Twelve new bench samples; the old code missed the seven dangerous ones.
+- The installer no longer calls a step "switched off" when the settings file simply leaves it out: the gates fill it
+  in from the template, so such a file is approved like the template itself.
 - The guard stops more ways of running a download without reading it: `bash < <(curl ...)`, `bash -x < <(curl ...)`,
   `python3 <(curl ...)`, `curl ... | sh /dev/stdin`, `curl ... | sh -s stable` and `sh -se`. A local script that only
   reads downloaded data still passes. Eleven new bench samples.
-- Bench: 602 samples (343 to stop, 259 to pass). Comparison measured again on 328 shared samples.
+- Bench: 614 samples (350 to stop, 264 to pass). Comparison measured again on 340 shared samples.
 - The self-tests run on GitHub for every push: Linux (Python 3.9 and 3.12), macOS and Windows. On Windows, a test that
   needs git to keep symbolic links is skipped and says so.
 - README: install and remove commands on the first screen, a row of badges, how the guard behaves in each Claude Code

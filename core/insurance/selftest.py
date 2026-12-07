@@ -384,6 +384,18 @@ def main():
         report("NOT approved" in out and "file_size.max_lines differs" in out,
                "planted fault: install.sh over settings with a raised ceiling does not approve them", out)
         set_step("file_size", max_lines=json.load(open(os.path.join(HERE, "insurance.config.json")))["steps"]["file_size"]["max_lines"])
+        # A settings file that leaves steps out gets the template's values for them: nothing is weaker, so the
+        # installer may approve it, and a step it leaves out is not reported as switched off.
+        settings_path = os.path.join(repo, "insurance.config.json")
+        full_settings = open(settings_path).read()
+        with open(settings_path, "w") as handle:
+            handle.write('{\n  "agent_guard": {"protected_paths": ["src"]}\n}\n')
+        code, out = run(["bash", os.path.join(HERE, "install.sh"), repo, "--approve"], HERE, env)
+        report(code == 0 and "NOT approved" not in out and "switched off" not in out,
+               "install.sh over a settings file that leaves steps out approves it (the template fills them in)", out)
+        with open(settings_path, "w") as handle:
+            handle.write(full_settings)
+        approve()
 
         set_step("tests", approve_after=False, enabled=True, command="touch '%s'" % sh_path(marker), when_staged=".")
         code, out = try_commit(["src/trust.py"], "feat(app): add trust")

@@ -3,6 +3,9 @@
 This project is released as is and looked after in spare time. Issues and pull requests are read and welcome, with no
 promise of a reply or a fix by any date.
 
+Where to write: a question or an idea goes to **Discussions**; a command the guard gets wrong, or a bug, goes to
+**Issues**; a way around the gates goes to the private **Report a vulnerability** button (see below).
+
 ## The most useful thing you can send: one line of JSON
 
 Found a command the guard lets through that it should stop, or one it stops that is harmless? Add one line to

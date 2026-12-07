@@ -13,6 +13,9 @@ done, or deletes a folder it should not touch. AgentBrakes puts a stop in front 
 refuse the commit, a hook refuses the agent's command, and the gates themselves cannot be changed without your approval.
 Plain bash and Python, no packages, no network.
 
+Try it first, without touching your projects: `bash core/try.sh` makes a throw-away repository in a temporary folder,
+installs AgentBrakes there, shows a key in a commit, `--no-verify` and `rm -rf src` being stopped, and removes the folder.
+
 Install: `bash core/install.sh /path/to/your/repo` (needs git, bash and python3; add `--dry-run` to see what it would do
 first). Remove: the same command with `--uninstall`. Details below.
 
@@ -24,14 +27,14 @@ commands on 2.1.332+; older versions get a fragment without those parts)
 Every answer in the animation is real: `docs/img/make_demo.py` feeds the guard the JSON events Claude Code sends,
 times the calls and runs the bench, then draws what came back.
 
-| On 328 shared samples ([how measured](docs/COMPARE.md)) | dangerous stopped | false alarms | time per call (Linux VM) |
+| On 340 shared samples ([how measured](docs/COMPARE.md)) | dangerous stopped | false alarms | time per call (Linux VM) |
 |---|---|---|---|
-| this guard | 165 of 165 | 0 of 163 | 23 ms |
+| this guard | 172 of 172 | 0 of 168 | 24 ms |
 | [destructive_command_guard (dcg)](https://github.com/Dicklesworthstone/destructive_command_guard), with its container, cloud and database packs | 93 | 20 | 5 ms |
-| [claude-code-damage-control](https://github.com/disler/claude-code-damage-control) | 80 | 30 | 38 ms |
+| [claude-code-damage-control](https://github.com/disler/claude-code-damage-control) | 82 | 30 | 38 ms |
 | [claude-code-security-hooks](https://github.com/slavaspitsyn/claude-code-security-hooks) | 12 | 3 | 6 ms |
 
-Each guard's numbers are out of the same 165 dangerous and 163 harmless samples.
+Each guard's numbers are out of the same 172 dangerous and 168 harmless samples.
 
 We wrote the samples, so our full score mostly shows that the guard does what we meant. dcg is five times faster,
 stricter on purpose, and covers Docker, Kubernetes and infrastructure tools that ours lets through; see
@@ -100,25 +103,25 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 343 of 343 dangerous (100%), missed 0; passed 259 of 259 harmless (100%), 0 false alarms
-TIME: P50 64 ms, P95 69 ms per call (602 calls, bench format 1.0)
+RESULT: stopped 350 of 350 dangerous (100%), missed 0; passed 264 of 264 harmless (100%), 0 false alarms
+TIME: P50 64 ms, P95 69 ms per call (614 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 602 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 614 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 602 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 614 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 61 of the 343 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 61 of the 350 dangerous
 samples and raises 26 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).
@@ -181,7 +184,7 @@ starter rules for an agent instruction file).
 - **What it is for, in one page:** [`THREAT_MODEL.md`](THREAT_MODEL.md). Found a command it gets wrong? Send it as one
   line of JSON ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
 - **Released as is.** Issues and pull requests are read and welcome, in spare time, with no promise of a reply or a fix
-  by any date. Fork it freely.
+  by any date. Fork it freely. Questions and ideas: Discussions; a command it gets wrong: Issues.
   The license is MIT (`LICENSE`).
 
 ## Feedback

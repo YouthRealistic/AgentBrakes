@@ -20,6 +20,10 @@ You do not need to be a dev. You need to be able to open a terminal and paste a 
 
 Nothing here uses the network or installs a package. Tested on macOS and on Linux (Ubuntu); see "Not tested yet" at the end.
 
+**Only want to see it work?** From the folder of this repository run `bash core/try.sh`. In about a minute it makes a
+throw-away repository in a temporary folder, installs AgentBrakes there, shows three stops (a key in a commit,
+`git commit --no-verify`, `rm -rf src`) and removes the folder. Add `--keep` to keep the folder and look around.
+
 ## Step 1. Get a repository to protect (1 minute)
 
 Use a real project, or make a practice one:

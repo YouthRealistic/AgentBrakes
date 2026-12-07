@@ -112,12 +112,10 @@ def main():
         frames.append(img)
         durations.append(ms)
 
-    snap(600)
     for comment, shown, decision, rule, what, ms in blocks:
         lines.append(("# " + comment, DIM, 0))
-        snap(500)
         lines.append(("agent  " + shown, FG, 0))
-        snap(700)
+        snap(1200)
         head = "%-5s  %s%s" % (decision, (rule + "  ") if rule else "", "%d ms" % round(ms))
         lines.append((head, COLORS[decision], 0))
         for part in wrap(what)[:2]:

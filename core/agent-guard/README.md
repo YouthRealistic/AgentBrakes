@@ -32,7 +32,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 602 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 614 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -63,6 +63,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-GIT-CLEAN` | deny | git-destructive | git clean -f in a guarded folder |
 | `AG-GIT-DISCARD-ALL` | deny | git-destructive | throws away all edits in the working folder |
 | `AG-GIT-STASH-CLEAR` | deny | git-destructive | git stash clear |
+| `AG-GIT-STASH-DROP` | ask | git-destructive | git stash drop throws away saved work |
 | `AG-GIT-BRANCH-FORCE-DELETE` | deny | git-destructive | forced branch deletion (git branch -D) |
 | `AG-GIT-ADD-ALL` | deny | git-destructive | git add -A / git add . (only if you turn `block_git_add_all` on) |
 | `AG-GIT-REWRITE-HISTORY` | deny | git-destructive | git filter-branch / filter-repo rewrites all history |
@@ -70,6 +71,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-GIT-UPDATE-REF-DELETE` | deny | git-destructive | git update-ref -d on a protected branch |
 | `AG-GIT-WORKTREE-FORCE` | deny | git-destructive | git worktree remove --force drops uncommitted work |
 | `AG-FS-RM-PROTECTED` | deny | fs-destructive | rm -r of the home folder, the project root, `.git` or a protected folder |
+| `AG-FS-RSYNC-DELETE` | deny | fs-destructive | rsync --delete into a protected folder deletes what the source lacks |
 | `AG-FS-RM-WILDCARD` | deny | fs-destructive | rm -r of everything in the working folder |
 | `AG-FS-FIND-DELETE` | deny | fs-destructive | find ... -delete / -exec rm with no filter |
 | `AG-FS-FIND-DELETE-FILTERED` | ask | fs-destructive | find ... -delete / -exec rm with a filter, in the project |
@@ -249,8 +251,8 @@ where the hook was never called gets a warning: installed is not alive.
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 602 samples today: 219 to deny,
-124 to ask, 259 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 614 samples today: 224 to deny,
+126 to ask, 264 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
