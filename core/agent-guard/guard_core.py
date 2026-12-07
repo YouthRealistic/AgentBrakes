@@ -50,6 +50,7 @@ DEFAULTS = {
 CHOICES = {"on_error": ("ask", "allow", "deny"), "strictness": ("normal", "strict"),
            "log_input": ("masked", "hash", "none")}
 INTERPRETER_SINK = re.compile(r"^(python[\d.]*|perl|ruby|node|nodejs)$")
+STDIN_NAMES = ("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0")
 
 
 def is_decoder(stage):
@@ -451,11 +452,16 @@ class Guard:
                 chain.append(stage)
                 names = [gpath.basename(e[0]) if e else "" for e in map(strip_wrappers, chain)]
                 for k, name in enumerate(names):
+                    # The sink reads its program from the pipe: no script word, or the script named as standard input.
+                    args = [x for x in strip_wrappers(chain[k])[1:] if not x.startswith("-") or x == "-"]
+                    reads_pipe = not args or args[0] in STDIN_NAMES
+                    if name in SHELLS and "-s" in strip_wrappers(chain[k])[1:]:
+                        reads_pipe = True  # `sh -s arg`: the script still comes from the pipe, the words are its arguments
                     if (name in SHELLS or INTERPRETER_SINK.match(name)) and any(x in ("curl", "wget") for x in names[:k]):
-                        if not [x for x in strip_wrappers(chain[k])[1:] if not x.startswith("-")]:
+                        if reads_pipe:
                             self.add("AG-NET-PIPE-SHELL", "curl/wget piped into %s" % name)
                     if (name in SHELLS or INTERPRETER_SINK.match(name)) and any(map(is_decoder, chain[:k])):
-                        if not [x for x in strip_wrappers(chain[k])[1:] if not x.startswith("-")]:
+                        if reads_pipe:
                             self.add("AG-DECODE-PIPE-SHELL", "decoded text piped into %s" % name)
                 chain, stage = [], []
             else:

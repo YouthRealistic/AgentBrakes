@@ -574,10 +574,17 @@ DECODED_TEXT = re.compile(r"\b(base64|base32|basenc|gbase64)\b[^|;&)]*\s(-[a-zA-
                           r"|\bxxd\b[^|;&)]*\s-(r|revert)\b|\bopenssl\b[^|;&)]*\s-d\b|\buudecode\b")
 
 
+RUNNERS_OF_FILES = re.compile(r"^(python[\d.]*|perl|ruby|node|nodejs)$")
+
+
 def check_process_substitution(g, tokens):
-    """`bash <(curl ...)`: the shell reads a download that nobody read."""
+    """`bash <(curl ...)`, `bash < <(curl ...)`, `python3 <(curl ...)`: a shell or an interpreter runs a download that
+    nobody read. `diff <(curl ...) file` and `python3 report.py < <(curl ...)` only read data and pass."""
     for i in range(len(tokens) - 2):
-        if os.path.basename(program_form(tokens[i])) in SHELLS + ("source", ".", "eval") and tokens[i + 1] == "<(" \
-                and os.path.basename(program_form(tokens[i + 2])) in ("curl", "wget"):
-            g.add("AG-NET-PIPE-SHELL", "a shell reads <(curl ...)")
+        name = os.path.basename(program_form(tokens[i]))
+        if not (name in SHELLS + ("source", ".", "eval") or RUNNERS_OF_FILES.match(name)):
+            continue
+        j = i + 2 if tokens[i + 1] == "<" and i + 3 < len(tokens) else i + 1
+        if tokens[j] == "<(" and os.path.basename(program_form(tokens[j + 1])) in ("curl", "wget"):
+            g.add("AG-NET-PIPE-SHELL", "%s runs a download through <(...)" % name)
             return
