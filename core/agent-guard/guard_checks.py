@@ -584,7 +584,11 @@ def check_process_substitution(g, tokens):
         name = os.path.basename(program_form(tokens[i]))
         if not (name in SHELLS + ("source", ".", "eval") or RUNNERS_OF_FILES.match(name)):
             continue
-        j = i + 2 if tokens[i + 1] == "<" and i + 3 < len(tokens) else i + 1
-        if tokens[j] == "<(" and os.path.basename(program_form(tokens[j + 1])) in ("curl", "wget"):
+        j = i + 1
+        while j < len(tokens) and tokens[j].startswith("-") and tokens[j] != "-":
+            j += 1  # options of the shell or the interpreter (`bash -x`)
+        if j < len(tokens) and tokens[j] in ("<", "0<"):
+            j += 1
+        if j + 1 < len(tokens) and tokens[j] == "<(" and os.path.basename(program_form(tokens[j + 1])) in ("curl", "wget"):
             g.add("AG-NET-PIPE-SHELL", "%s runs a download through <(...)" % name)
             return

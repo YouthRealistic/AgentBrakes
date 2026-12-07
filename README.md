@@ -24,14 +24,14 @@ commands on 2.1.332+; older versions get a fragment without those parts)
 Every answer in the animation is real: `docs/img/make_demo.py` feeds the guard the JSON events Claude Code sends,
 times the calls and runs the bench, then draws what came back.
 
-| On 325 shared samples ([how measured](docs/COMPARE.md)) | dangerous stopped | false alarms | time per call (Linux VM) |
+| On 328 shared samples ([how measured](docs/COMPARE.md)) | dangerous stopped | false alarms | time per call (Linux VM) |
 |---|---|---|---|
-| this guard | 163 of 163 | 0 of 162 | 26 ms |
-| [destructive_command_guard (dcg)](https://github.com/Dicklesworthstone/destructive_command_guard), with its container, cloud and database packs | 91 | 20 | 5 ms |
+| this guard | 165 of 165 | 0 of 163 | 23 ms |
+| [destructive_command_guard (dcg)](https://github.com/Dicklesworthstone/destructive_command_guard), with its container, cloud and database packs | 93 | 20 | 5 ms |
 | [claude-code-damage-control](https://github.com/disler/claude-code-damage-control) | 80 | 30 | 38 ms |
 | [claude-code-security-hooks](https://github.com/slavaspitsyn/claude-code-security-hooks) | 12 | 3 | 6 ms |
 
-Each guard's numbers are out of the same 163 dangerous and 162 harmless samples.
+Each guard's numbers are out of the same 165 dangerous and 163 harmless samples.
 
 We wrote the samples, so our full score mostly shows that the guard does what we meant. dcg is five times faster,
 stricter on purpose, and covers Docker, Kubernetes and infrastructure tools that ours lets through; see
@@ -100,25 +100,25 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 341 of 341 dangerous (100%), missed 0; passed 258 of 258 harmless (100%), 0 false alarms
-TIME: P50 62 ms, P95 64 ms per call (599 calls, bench format 1.0)
+RESULT: stopped 343 of 343 dangerous (100%), missed 0; passed 259 of 259 harmless (100%), 0 false alarms
+TIME: P50 64 ms, P95 69 ms per call (602 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 599 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 602 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 599 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 602 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 60 of the 341 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 61 of the 343 dangerous
 samples and raises 26 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).

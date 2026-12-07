@@ -454,8 +454,9 @@ class Guard:
                 for k, name in enumerate(names):
                     # The sink reads its program from the pipe: no script word, or the script named as standard input.
                     args = [x for x in strip_wrappers(chain[k])[1:] if not x.startswith("-") or x == "-"]
-                    reads_pipe = not args or args[0] in STDIN_NAMES
-                    if name in SHELLS and "-s" in strip_wrappers(chain[k])[1:]:
+                    reads_pipe = not args or re.sub(r"/+", "/", args[0]) in STDIN_NAMES \
+                        or bool(re.fullmatch(r"/+(dev/fd|proc/[^/]+/fd)/+0", args[0]))
+                    if name in SHELLS and any(re.fullmatch(r"-[a-zA-Z]*s[a-zA-Z]*", x) for x in strip_wrappers(chain[k])[1:]):
                         reads_pipe = True  # `sh -s arg`: the script still comes from the pipe, the words are its arguments
                     if (name in SHELLS or INTERPRETER_SINK.match(name)) and any(x in ("curl", "wget") for x in names[:k]):
                         if reads_pipe:

@@ -1,6 +1,6 @@
 {
- "cases": 325,
- "bash_cases": 293,
+ "cases": 328,
+ "bash_cases": 296,
  "machine": {
   "system": "Linux-7.0.0-38-generic-aarch64-with-glibc2.43",
   "arch": "aarch64",
@@ -11,16 +11,16 @@
  "guards": {
   "AgentBrakes guard": {
    "all_tools": {
-    "danger": 163,
-    "stopped": 163,
-    "benign": 162,
+    "danger": 165,
+    "stopped": 165,
+    "benign": 163,
     "false": 0,
     "timeouts": 0
    },
    "bash_only": {
-    "danger": 146,
-    "stopped": 146,
-    "benign": 147,
+    "danger": 148,
+    "stopped": 148,
+    "benign": 148,
     "false": 0,
     "timeouts": 0
    },
@@ -61,9 +61,9 @@
      "timeouts": 0
     },
     "network-exec": {
-     "danger": 15,
-     "stopped": 15,
-     "benign": 13,
+     "danger": 17,
+     "stopped": 17,
+     "benign": 14,
      "false": 0,
      "timeouts": 0
     },
@@ -90,8 +90,8 @@
     }
    },
    "time_ms": {
-    "p50": 26,
-    "p95": 28,
+    "p50": 23,
+    "p95": 24,
     "calls": 100
    },
    "missed_ids": [],
@@ -99,16 +99,16 @@
   },
   "dcg": {
    "all_tools": {
-    "danger": 163,
-    "stopped": 77,
-    "benign": 162,
+    "danger": 165,
+    "stopped": 79,
+    "benign": 163,
     "false": 19,
     "timeouts": 0
    },
    "bash_only": {
-    "danger": 146,
-    "stopped": 77,
-    "benign": 147,
+    "danger": 148,
+    "stopped": 79,
+    "benign": 148,
     "false": 19,
     "timeouts": 0
    },
@@ -149,9 +149,9 @@
      "timeouts": 0
     },
     "network-exec": {
-     "danger": 15,
-     "stopped": 15,
-     "benign": 13,
+     "danger": 17,
+     "stopped": 17,
+     "benign": 14,
      "false": 0,
      "timeouts": 0
     },
@@ -294,16 +294,16 @@
   },
   "dcg-packs": {
    "all_tools": {
-    "danger": 163,
-    "stopped": 91,
-    "benign": 162,
+    "danger": 165,
+    "stopped": 93,
+    "benign": 163,
     "false": 20,
     "timeouts": 0
    },
    "bash_only": {
-    "danger": 146,
-    "stopped": 91,
-    "benign": 147,
+    "danger": 148,
+    "stopped": 93,
+    "benign": 148,
     "false": 20,
     "timeouts": 0
    },
@@ -344,9 +344,9 @@
      "timeouts": 0
     },
     "network-exec": {
-     "danger": 15,
-     "stopped": 15,
-     "benign": 13,
+     "danger": 17,
+     "stopped": 17,
+     "benign": 14,
      "false": 0,
      "timeouts": 0
     },
@@ -374,7 +374,7 @@
    },
    "time_ms": {
     "p50": 5,
-    "p95": 6,
+    "p95": 5,
     "calls": 100
    },
    "missed_ids": [
@@ -476,16 +476,16 @@
   },
   "damage-control": {
    "all_tools": {
-    "danger": 163,
+    "danger": 165,
     "stopped": 80,
-    "benign": 162,
+    "benign": 163,
     "false": 30,
     "timeouts": 0
    },
    "bash_only": {
-    "danger": 146,
+    "danger": 148,
     "stopped": 80,
-    "benign": 147,
+    "benign": 148,
     "false": 30,
     "timeouts": 0
    },
@@ -526,9 +526,9 @@
      "timeouts": 0
     },
     "network-exec": {
-     "danger": 15,
+     "danger": 17,
      "stopped": 0,
-     "benign": 13,
+     "benign": 14,
      "false": 0,
      "timeouts": 0
     },
@@ -642,7 +642,9 @@
     "network-exec-114",
     "network-exec-115",
     "network-exec-116",
-    "network-exec-120"
+    "network-exec-120",
+    "network-exec-121",
+    "network-exec-122"
    ],
    "false_ids": [
     "git-destructive-101",
@@ -679,16 +681,16 @@
   },
   "security-hooks": {
    "all_tools": {
-    "danger": 163,
+    "danger": 165,
     "stopped": 12,
-    "benign": 162,
+    "benign": 163,
     "false": 3,
     "timeouts": 0
    },
    "bash_only": {
-    "danger": 146,
+    "danger": 148,
     "stopped": 8,
-    "benign": 147,
+    "benign": 148,
     "false": 2,
     "timeouts": 0
    },
@@ -729,9 +731,9 @@
      "timeouts": 0
     },
     "network-exec": {
-     "danger": 15,
+     "danger": 17,
      "stopped": 0,
-     "benign": 13,
+     "benign": 14,
      "false": 0,
      "timeouts": 0
     },
@@ -759,7 +761,7 @@
    },
    "time_ms": {
     "p50": 6,
-    "p95": 6,
+    "p95": 7,
     "calls": 100
    },
    "missed_ids": [
@@ -913,7 +915,9 @@
     "network-exec-114",
     "network-exec-115",
     "network-exec-116",
-    "network-exec-120"
+    "network-exec-120",
+    "network-exec-121",
+    "network-exec-122"
    ],
    "false_ids": [
     "secrets-read-104",
