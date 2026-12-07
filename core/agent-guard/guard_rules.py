@@ -72,7 +72,7 @@ RULES = {
     "AG-SECRET-ENV-DUMP": ("ask", "secrets-read", "prints the environment or a secret variable"),
     # --- the guard itself ----------------------------------------------------------------------
     "AG-ERROR-INTERNAL": ("ask", "error", "the guard could not finish its check"),
-    "AG-INPUT-TOO-LONG": ("ask", "too-long", "a command longer than the guard reads in time (over 50 000 characters or 100 here-documents)"),
+    "AG-INPUT-TOO-LONG": ("ask", "too-long", "a command longer than the guard reads in time (over 50 000 characters, 5 000 commands or 100 here-documents)"),
     "AG-PATH-UNKNOWN-FORM": ("ask", "unknown-path", "a path written in a form the guard cannot place on a disk (Windows: another computer, a volume or device name, a data stream, a folder of Git Bash alone)"),
 }
 

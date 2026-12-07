@@ -32,7 +32,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 758 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 762 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -104,7 +104,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-SECRET-ENV-DUMP` | ask | secrets-read | prints the environment or a secret variable |
 | `AG-PS-EXECUTION-POLICY` | ask | self-protection | PowerShell: `Set-ExecutionPolicy Bypass` or `Unrestricted` for the user or the machine (for one process, `-Scope Process`, it passes) |
 | `AG-ERROR-INTERNAL` | ask | error | the guard could not finish its check (see `on_error`) |
-| `AG-INPUT-TOO-LONG` | ask | too-long | a command longer than the guard reads in time: over 50 000 characters or 100 here-documents (see "When the guard itself fails") |
+| `AG-INPUT-TOO-LONG` | ask | too-long | a command longer than the guard reads in time: over 50 000 characters, 5 000 commands or 100 here-documents (see "When the guard itself fails") |
 | `AG-PATH-UNKNOWN-FORM` | ask | unknown-path | a path written in a form the guard cannot place on a disk (Windows only: another computer `\\server\share`, a volume or device name `\\?\Volume{...}`, a data stream `file::$DATA`, a name ending in a dot, a path relative to a drive `C:x`, a folder of Git Bash alone such as `/usr`); in PowerShell on any system, a recursive delete of the whole folder a `$env:` variable names when that variable is not set where the guard runs |
 
 `python3 guard_cli.py rules` prints this table from the code, and `selftest.py` fails if the code and this
@@ -224,11 +224,11 @@ Two things close that door:
   **let it run** without it. On the same event the guard denied `git commit --no-verify` (no commit was made; without
   the guard's hook the same skill made it), and its `ask` on `cp .env ...` blocked the line, as the documentation says.
   For ordinary tool calls (`PreToolUse`) the same field is documented but was not tested live.
-- **A bounded time for every answer.** Reading a command is linear in its length for every shape we know, with two
-  limits for the rest: a command over 50 000 characters, or with more than 100 here-documents, is not read at all and
-  is answered `ask` with `[AG-INPUT-TOO-LONG]`. Long text for a file belongs in the Write tool, which the limit does not
-  touch. The self-test feeds long and odd inputs (20 000-letter words, 24 000 escaped brackets, 8 000 joined commands,
-  unclosed here-documents) and fails if any answer takes 3 seconds; on a Mac the slowest takes under one second. In earlier
+- **A bounded time for every answer.** Reading a command is linear in its length for every shape we know, with three
+  limits: a command over 50 000 characters, with more than 5 000 commands in it, or with more than 100
+  here-documents, is not read to the end and is answered `ask` with `[AG-INPUT-TOO-LONG]`. Long text for a file belongs in the Write tool, which the limit does not
+  touch. The self-test feeds long and odd inputs (20 000-letter words, 24 000 escaped brackets, 5 000 joined commands,
+  unclosed here-documents) and fails if any answer takes 5 seconds; on a Mac the slowest takes about half a second. In earlier
   versions one pattern grew with the square of the length: a 20 000-letter word took 15.7 seconds, past the limit, and
   the command behind it went through. The bench now holds that case.
 
@@ -272,8 +272,8 @@ where the hook was never called gets a warning: installed is not alive.
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 758 samples today: 298 to deny,
-140 to ask, 320 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 762 samples today: 298 to deny,
+142 to ask, 322 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.1 (not released yet)
+## 1.2.1
 
 - The guard reads the PowerShell tool. Until now a PowerShell command passed unread. It now stops, with the same rule
   identifiers as for Bash: a recursive `Remove-Item` of a protected folder, the project or the home folder; git told
@@ -27,6 +27,13 @@
 - On Windows a harmless `Remove-Item $env:TEMP\build` was asked about (the colon of `$env:` read as a drive). Found
   by the first full CI run on Windows, fixed.
 - A compiled-code folder that another user owns, or that others may write to, is not used (macOS and Linux).
+- Bench: 762 samples (440 to stop, 322 to pass). The comparison with other guards is unchanged (340 shared samples).
+- A command with more than 5 000 commands in it (Bash or PowerShell, nested ones counted) is asked about, not read
+  to the end (`AG-INPUT-TOO-LONG`). The time of an answer grew with the number of commands: 24 000 unclosed `$(`
+  took 0.9 s on a laptop and 5.6 s on a slow CI Mac, where the hook has 10 and a hook out of time lets the command
+  through. The same input is now answered in 0.2 s. Four samples (two to stop; the code before passed both).
+- CI: the macOS job runs on `macos-15-intel` (GitHub's arm64 Macs were not handed out four times in a row). It
+  fails the run like any other job.
 - Faster: about 37 ms to 25 ms for one call on a Mac (63 to 54 ms as the bench measures it, through `bash -c`). Most
   of a call went into compiling the guard's own modules again; their compiled form is now kept in
   `.git/agent-guard.pycache`, a folder the agent may not write to. A compiled file planted next to the sources is no

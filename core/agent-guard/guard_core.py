@@ -24,9 +24,11 @@ TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folder
 HOME_FOLDERS = (".ssh", ".gnupg", ".claude", "Library", "Documents", "Desktop", "Downloads", "Pictures")
 # A command longer than this is not read at all: the guard asks a person instead (AG-INPUT-TOO-LONG). A hook that runs
 # out of time lets the command through, so the time of an answer must not depend on what the agent writes. Most of the
-# reading is linear, but a few patterns are not (many here-documents that never end), and the limit keeps the worst
-# known shape near one second on a Mac. Long text for a file belongs in the Write tool, which this limit does not touch.
+# reading is linear, but a few patterns are not (many here-documents that never end), and a linear reading is still
+# too slow on a slow machine when a command is made of thousands of commands. The limits keep the worst known shape
+# near half a second on a Mac. Long text for a file belongs in the Write tool, which this limit does not touch.
 MAX_COMMAND_CHARS = 50000
+MAX_SEGMENTS = 5000  # commands in one call, nested ones counted; each is checked a dozen ways, so the time grows with them
 MAX_HEREDOCS = 100  # here-documents in one command; each one that never ends is searched for to the end of the text
 SHELL_TOOLS = ("Bash", "PowerShell")
 HOOK_DISABLE_VARIABLES = ("HUSKY", "LEFTHOOK")  # `NAME=0` in front of git turns the hook runner off
@@ -151,6 +153,7 @@ class Guard:
         self.home = gpath.realpath(gpath.expanduser("~"))
         self.root = gpath.realpath(root)
         self.variables = {}
+        self.segments_read = 0
         self.made_links = []
         self.gate_env_set = self.gate_env_export = self.gate_env_bare = self.allexport = self.git_seen = False
         self.findings = []
@@ -524,6 +527,11 @@ class Guard:
     def walk(self, text, base, depth=0):
         here = base
         for seg in segments(words(text)):
+            self.segments_read += 1
+            if self.segments_read > MAX_SEGMENTS:  # the rest is not read: a person decides
+                if self.segments_read == MAX_SEGMENTS + 1:
+                    self.add("AG-INPUT-TOO-LONG", "more than %d commands in one call" % MAX_SEGMENTS)
+                return
             guard_insurance.note_gate_env(self, seg)
             guard_insurance.note_git(self, seg)
             if all(re.fullmatch(ASSIGNMENT, t, re.S) for t in seg):
@@ -647,6 +655,8 @@ class Guard:
             return
         plain = protect_escapes(strip_heredocs(command)).replace("\n", " ; ")  # shlex treats a newline as a space
         self.safely(self.walk, plain, base)
+        if self.segments_read > MAX_SEGMENTS:  # already asked about; the other readers would only spend the time
+            return
         for name, code in interpreter_heredocs(command):
             self.safely(guard_checks.check_interpreter_code, self, name, code, base)
         self.safely(guard_insurance.check_gate_env, self)

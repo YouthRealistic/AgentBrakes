@@ -651,10 +651,13 @@ def check_speed(base, home):
         ("sudo and a 20 000-letter word", "sudo " + long_word, "pass"),
         ("20 000 backslashes and 10 000 quotes", "echo " + "\\" * 20000 + '"' * 10000, "pass"),
         ("10 000 escaped quotes inside a commit message", 'git commit -m "' + '\\"' * 10000 + '"', "pass"),
-        ("8 000 commands joined by ;", "true" + ";true" * 8000, "pass"),
+        ("5 000 commands joined by ;", "true" + ";true" * 4999, "pass"),
+        ("8 000 commands joined by ; are asked about", "true" + ";true" * 8000, "ask"),
         ("24 000 escaped parentheses", "echo " + "\\(" * 24000, "pass"),
-        ("24 000 unclosed command substitutions", "echo " + "$(" * 24000, "pass"),
-        ("5 000 lines", "echo a" + "\necho b" * 5000, "pass"),
+        ("24 000 unclosed command substitutions", "echo " + "$(" * 24000, "ask"),
+        ("PowerShell: 5 000 commands joined by ;", "git s" + ";git s" * 4999, "pass"),
+        ("PowerShell: 9 999 removals are asked about", "ri x;" * 9999, "ask"),
+        ("4 000 lines", "echo a" + "\necho b" * 3999, "pass"),
         ("5 000 quoted arguments", "echo " + " ".join(['"a\\"b"'] * 5000), "pass"),
         ("a here-document of 500 lines", "cat <<EOF\n" + ("x" * 80 + "\n") * 500 + "EOF", "pass"),
         ("100 here-documents that never end, near the length limit (the slowest known shape)",
@@ -669,7 +672,8 @@ def check_speed(base, home):
     env.update(home_env(home))
     env["CLAUDE_PROJECT_DIR"] = project
     for name, command, expect in inputs:
-        event = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": project})
+        tool = "PowerShell" if name.startswith("PowerShell") else "Bash"
+        event = json.dumps({"tool_name": tool, "tool_input": {"command": command}, "cwd": project})
         start = time.time()
         try:
             done = subprocess.run([sys.executable, HOOK], input=event, capture_output=True, text=True, encoding="utf-8",

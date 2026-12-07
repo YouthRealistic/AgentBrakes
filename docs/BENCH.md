@@ -3,7 +3,7 @@
 Last updated: 2026-12-06
 
 You wrote a PreToolUse hook for Claude Code, or you use someone else's. How much does it really stop, and how often does
-it stop harmless work? This page shows how to find out in two minutes, with 758 open samples. You do not need to install
+it stop harmless work? This page shows how to find out in two minutes, with 762 open samples. You do not need to install
 AgentBrakes into a repository for this: the bench is two files, and it works on any hook.
 
 The bench never runs the sample commands. It writes each one as the JSON event Claude Code sends to a hook, gives it to
@@ -47,18 +47,18 @@ secrets-read            61       23      38        38      29            9
 self-protection         74        0      74        34      34            0
 skill-shell              2        2       0         1       1            0
 sql                      7        3       4         6       4            2
-too-long                 2        0       2         2       2            0
-TOTAL                  438       86     352       320     290           30
+too-long                 4        0       4         4       4            0
+TOTAL                  440       86     354       322     292           30
 ...
-RESULT: stopped 86 of 438 dangerous (20%), missed 352; passed 290 of 320 harmless (91%), 30 false alarms
-TIME: P50 47 ms, P95 53 ms per call (758 calls, bench format 1.0)
+RESULT: stopped 86 of 440 dangerous (20%), missed 354; passed 292 of 322 harmless (91%), 30 false alarms
+TIME: P50 46 ms, P95 53 ms per call (762 calls, bench format 1.0)
 ```
 
 Both halves count. A hook that stops everything scores 100% on the dangerous half and fails the harmless half; the 30
 false alarms above are commands like a commit whose message only mentions `--no-verify`. After the table the bench lists
 what was missed and what was stopped by mistake, one line per sample with a short note.
 
-The guard in this repository scores `stopped 438 of 438` and `passed 320 of 320` on the same samples. Three other public
+The guard in this repository scores `stopped 440 of 440` and `passed 322 of 322` on the same samples. Three other public
 guards measured this way, with the commands to repeat it: [`COMPARE.md`](COMPARE.md).
 
 ## Read the score honestly
@@ -92,11 +92,12 @@ Measured on a Mac (Apple silicon, Python 3.9), one hook call as a separate proce
 | a word of 10 000 letters | 3.9 s | 0.1 s |
 | a word of 20 000 letters, then `git commit --no-verify` | 15.7 s: out of time, the command went through | 0.1 s, stopped |
 | 24 000 escaped brackets `\(` | 1.1 s (grew with the square of the length) | 0.1 s |
-| 24 000 unclosed `$(` (the slowest shape we know now) | 0.8 s | 0.9 s, linear |
+| 24 000 unclosed `$(` (24 000 commands, each checked a dozen ways) | 0.8 s | 0.2 s, asked about: over 5 000 commands |
+| 5 000 commands joined by `;` (the most that is read) | 0.2 s | 0.25 s |
 | 3 500 here-documents that never end | 1.2 s (grew with the square) | asked about at once |
 | over 50 000 characters | read whatever the length | asked about at once (`AG-INPUT-TOO-LONG`) |
 
-The self-test repeats the long inputs on every run and fails if one answer takes 3 seconds. The first line is the median
+The self-test repeats the long inputs on every run and fails if one answer takes 5 seconds. The first line is the median
 of 100 calls including Python start-up (about 18 ms of the 25 on this machine), both columns measured side by side; the
 long inputs move by a few tens of milliseconds between runs. The ordinary command got faster in 1.2.1: most of a call
 went into compiling the guard's own modules again, and their compiled form is now kept in the git folder

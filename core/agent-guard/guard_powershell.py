@@ -18,6 +18,7 @@ from guard_checks import SECRET_VAR
 from guard_files import classify_read, classify_write
 from guard_parse import fold, gpath
 
+MAX_STATEMENTS = 5000  # commands in one call, nested ones counted, as for Bash (guard_core.MAX_SEGMENTS)
 LIST = "\x00"  # stands for an unquoted comma inside one word: `src, docs` is one word that names two folders
 REMOVE = ("remove-item", "ri", "rm", "rmdir", "del", "erase", "rd")
 READ = ("get-content", "gc", "cat", "type", "select-string", "sls")
@@ -188,6 +189,7 @@ class Reader:
         self.variables = {}
         self.here = guard.cwd
         self.hook_runner_off = self.git_seen = False
+        self.read_count = 0
 
     # ---- words -------------------------------------------------------------------------------
     def value_of(self, word):
@@ -470,6 +472,11 @@ class Reader:
         for stages in split(command):
             piped_from = None
             for number, (words, raw) in enumerate(stages):
+                self.read_count += 1
+                if self.read_count > MAX_STATEMENTS:  # the rest is not read: a person decides
+                    if self.read_count == MAX_STATEMENTS + 1:
+                        self.g.add("AG-INPUT-TOO-LONG", "more than %d commands in one call" % MAX_STATEMENTS)
+                    return
                 if number == 0:
                     assigned = self.assignment(words)
                     if assigned is not None:
@@ -534,5 +541,7 @@ def check_powershell(guard, command, limit):
     if len(command) > limit:
         guard.add("AG-INPUT-TOO-LONG", "%d characters, the limit is %d" % (len(command), limit))
         return
-    guard.safely(Reader(guard).read, command)
-    guard.safely(check_download, guard, command)
+    reader = Reader(guard)
+    guard.safely(reader.read, command)
+    if reader.read_count <= MAX_STATEMENTS:
+        guard.safely(check_download, guard, command)
