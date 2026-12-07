@@ -17,7 +17,8 @@
 - The self-tests run on GitHub for every push: Linux (Python 3.9 and 3.12), macOS and Windows. On Windows, a test that
   needs git to keep symbolic links is skipped and says so.
 - README: install and remove commands on the first screen, a row of badges, how the guard behaves in each Claude Code
-  permission mode. `SECURITY.md` says how to report a way around the gates.
+  permission mode (checked live in bypassPermissions: "deny" stops, "ask" brings up the prompt). `SECURITY.md` says how
+  to report a way around the gates.
 
 ## 1.0.0
 

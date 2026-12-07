@@ -160,9 +160,10 @@ starter rules for an agent instruction file).
   whatever it is called. This adds what a sandbox does not: gates that cannot change without your approval, and reasons in
   plain words.
 - **Permission modes.** The guard is a PreToolUse hook. Claude Code documents that a call a PreToolUse hook blocks stays
-  blocked, so "deny" holds in every mode. In bypassPermissions mode (`--dangerously-skip-permissions`) the docs do not say
-  whether a hook's "ask" still shows a prompt, and we have not tested it: treat "ask" rules there as unverified. In auto
-  mode the docs say a hook's "ask" goes to the permission prompt.
+  blocked, so "deny" holds in every mode. Checked live in bypassPermissions mode (`--dangerously-skip-permissions`) on
+  Claude Code 2.1.333: `rm -rf src`, `git commit --no-verify` and `git reset --hard` were stopped, and `cat .env` and
+  `git stash drop` ("ask" rules) brought up the confirmation prompt instead of running. In auto mode the docs say a
+  hook's "ask" goes to the permission prompt.
 - **Not a security product.** The secret scan knows 60 rules and a randomness check, and it still misses what has no known shape.
 - **Not a replacement for CI, code review or backups.** It makes some failures show up earlier, on your machine. The gates
   run when you commit here: commits that arrive by a pull or a clean merge were made elsewhere and are not checked again
