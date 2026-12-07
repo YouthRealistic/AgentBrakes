@@ -1,0 +1,47 @@
+# Runs the self-tests and the bench on Linux, macOS and Windows (Git Bash) for every push and pull request.
+# Nothing here needs a secret or the network beyond the checkout. A red run means a planted fault was not caught
+# or a harmless sample was stopped: the log names the check.
+name: selftest
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.12"]
+        include:
+          - os: ubuntu-latest
+            python: "3.9"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: A name for the test commits
+        run: |
+          git config --global user.name "selftest"
+          git config --global user.email "selftest@example.com"
+      - name: Commit gates
+        run: python core/insurance/selftest.py
+      - name: Agent guard
+        run: python core/agent-guard/selftest.py
+      - name: Installer
+        run: python core/install_selftest.py
+      - name: Bench, this guard (must stop every dangerous sample and pass every harmless one)
+        run: python core/agent-guard/bench/run_bench.py --fail --hook "python core/agent-guard/agent_guard.py"
+      - name: Bench, the independent samples (two known disagreements, see docs/BENCH.md)
+        run: python core/agent-guard/bench/run_bench.py --cases core/agent-guard/bench/independent.jsonl --hook "python core/agent-guard/agent_guard.py"

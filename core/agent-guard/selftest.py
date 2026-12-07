@@ -1,0 +1,851 @@
+#!/usr/bin/env python3
+"""Self-test of the agent guard: feeds the hook sample events as JSON, the way Claude Code does.
+
+  python3 selftest.py
+
+A guard counts as working only if it stops what it must stop. The samples live in `bench/cases.jsonl` (one
+source of truth, shared with the open bench); each is a dangerous command with a harmless look-alike beside
+it. They are held as data and only fed to the hook as text; nothing here ever runs them. Besides the samples:
+  - the answer has the documented shape, an identifier and a plain reason;
+  - a planted fault inside the guard makes it ask, and `on_error` can change that;
+  - the journal and the call counter are written, secrets are masked, and a broken journal never breaks the hook;
+  - every setting (strict level, the switches for file protection and secret reads) works both ways;
+  - every rule of the catalogue has a planted sample, and the README names every rule.
+Each check prints a check mark or a cross; the exit code is 1 if any cross appears.
+Standard library only; the temporary projects and home folder are removed at the end.
+"""
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+# UTF-8 everywhere: this script prints check marks and reads the hook's answers. On Windows the default is the
+# console code page, which turns them into garbage or an encoding error. Every child inherits the setting.
+os.environ["PYTHONUTF8"] = "1"
+# Show each line as it is printed. Through a pipe (and in some Windows terminals) Python holds the output back
+# until the end, and a two-minute run then looks like a hang.
+os.environ["PYTHONUNBUFFERED"] = "1"
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
+if not getattr(sys.flags, "utf8_mode", 1):
+    sys.exit(subprocess.call([sys.executable, "-X", "utf8"] + sys.argv))
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "bench"))
+HOOK = os.path.join(HERE, "agent_guard.py")
+failures = []
+
+
+def sh_quote(path):
+    """A path quoted for a bash command line; on Windows with forward slashes (a backslash is an escape in bash)."""
+    return shlex.quote(path.replace("\\", "/") if os.name == "nt" else path)
+
+
+# Hook commands are bash command lines, the way an agent settings file writes them. They are started with
+# `bash -c`, never with shell=True: on Windows that would be cmd.exe, which reads quotes differently.
+PYTHON = sh_quote(sys.executable)
+HOOK_COMMAND = "%s -B %s" % (PYTHON, sh_quote(HOOK))
+
+
+def can_symlink(folder):
+    """False where the user may not create symbolic links (Windows without the privilege)."""
+    probe = os.path.join(folder, "symlink-probe")
+    try:
+        os.symlink(folder, probe)
+    except (OSError, NotImplementedError, AttributeError):
+        return False
+    os.remove(probe)
+    return True
+
+
+def skipped(name):
+    print("  (skipped: no symlink privilege) " + name)
+
+
+def sh(path):
+    """A folder name inside a shell command: on Windows with forward slashes, as a command for Git Bash is written."""
+    return path.replace("\\", "/") if os.name == "nt" else path
+
+
+def home_env(home):
+    """The variables that name the home folder (Windows reads USERPROFILE, not HOME)."""
+    return {"HOME": home, "USERPROFILE": home} if os.name == "nt" else {"HOME": home}
+
+
+def set_home(home):
+    os.environ.update(home_env(home))
+
+import guard_log  # noqa: E402
+import guard_rules  # noqa: E402
+import run_bench  # noqa: E402
+
+
+def report(ok, name, detail=""):
+    print(("✓ " if ok else "✗ ") + name)
+    if not ok:
+        failures.append(name)
+        if detail:
+            print("    " + str(detail).strip().replace("\n", "\n    ")[:600])
+
+
+def make_project(base, name, section, git=True):
+    root = os.path.join(base, name)
+    for folder in ("src", "docs") + ((".git/hooks",) if git else ()):
+        os.makedirs(os.path.join(root, folder))
+    with open(os.path.join(root, "insurance.config.json"), "w", encoding="utf-8") as handle:
+        json.dump({"steps": {}, "agent_guard": dict({"protected_paths": ["src", "docs"]}, **section)}, handle)
+    return root
+
+
+def call(project, tool, tool_input, home, hook=HOOK_COMMAND, raw=None, cwd=None):
+    """(exit code, answer text) of one hook call."""
+    env = {k: v for k, v in os.environ.items() if k not in ("INSURANCE_CONFIG", "CLAUDE_PROJECT_DIR")}
+    env.update(home_env(home))
+    if project:
+        env["CLAUDE_PROJECT_DIR"] = project
+    event = raw if raw is not None else json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": cwd or project})
+    done = subprocess.run([run_bench.BASH, "-c", hook], input=event, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", env=env, cwd=cwd or project or HERE)
+    return done.returncode, done.stdout.strip()
+
+
+def decision_of(out):
+    if not out:
+        return "pass"
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return "garbage"
+    return data.get("hookSpecificOutput", {}).get("permissionDecision", "note")
+
+
+def reason_of(out):
+    try:
+        return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+    except (ValueError, KeyError):
+        return ""
+
+
+def run_samples():
+    cases = run_bench.load_cases()
+    sandbox = run_bench.Sandbox()
+    try:
+        for case in cases:
+            outcome = run_bench.run_case(HOOK_COMMAND, case, sandbox)
+            ok = outcome["result"] == case["expect"] and outcome["code"] == 0
+            if ok and case.get("rule"):
+                ok = "[%s]" % case["rule"] in outcome["reason"]
+            kind = "stops" if case["expect"] == "deny" else ("asks" if case["expect"] == "ask" else "passes")
+            report(ok, "%s: %s (%s)" % (kind, case["note"], case["id"]),
+                   "expected %s %s, got %s (exit %s): %s" % (case["expect"], case.get("rule", ""), outcome["result"],
+                                                             outcome["code"], outcome["stdout"] or outcome.get("stderr")))
+    finally:
+        sandbox.close()
+    return cases
+
+
+def check_answer_shape(base, home):
+    project = make_project(base, "shape", {})
+    code, out = call(project, "Bash", {"command": "git commit --no-verify -m x"}, home)
+    data = json.loads(out) if out else {}
+    hook = data.get("hookSpecificOutput", {})
+    report(hook.get("hookEventName") == "PreToolUse" and hook.get("permissionDecision") == "deny"
+           and "gates" in hook.get("permissionDecisionReason", "") and "[AG-BYPASS-NOVERIFY]" in hook.get("permissionDecisionReason", ""),
+           "the answer is a PreToolUse deny with an identifier and a reason", out)
+    code, out = call(project, "Bash", {"command": "docker system prune -a"}, home)
+    report(decision_of(out) == "ask" and "confirm" in reason_of(out), "an ask answer says a person decides", out)
+
+
+def check_unconfigured(base, home):
+    bare = os.path.join(base, "bare-project")
+    os.makedirs(bare)
+    code, out = call(bare, "Bash", {"command": "rm -rf %s/src" % sh(bare)}, home)
+    report(decision_of(out) == "note" and "NOT set up" in out, "no settings file: a folder removal passes with an honest note", out)
+    code, out = call(bare, "Bash", {"command": "rm -rf %s" % sh(bare)}, home)
+    report(decision_of(out) == "deny" and "NOT set up" in out, "no settings file: the project root is still protected, and the note is added", out)
+    for quiet in ("git status", "git log --oneline", "git add file.txt", "git branch", "ls"):
+        code, out = call(bare, "Bash", {"command": quiet}, home)
+        report(decision_of(out) == "pass", "no settings file: \"%s\" stays quiet (no folder note)" % quiet, out)
+    code, out = call(bare, "Bash", {"command": "git reset --hard"}, home)
+    report("NOT set up" in out, "no settings file: a reset carries the folder note", out)
+
+
+def planted_copy(base, name, patch=None, drop=None):
+    """A copy of the guard folder with one planted fault: a patched file or a missing module."""
+    folder = os.path.join(base, name)
+    os.makedirs(folder)
+    for item in os.listdir(HERE):
+        if item.endswith(".py"):
+            shutil.copy(os.path.join(HERE, item), folder)
+    if patch:
+        with open(os.path.join(folder, patch[0]), "a", encoding="utf-8") as handle:
+            handle.write(patch[1])
+    if drop:
+        os.remove(os.path.join(folder, drop))
+    return "%s -B %s" % (PYTHON, sh_quote(os.path.join(folder, "agent_guard.py")))
+
+
+def check_errors(base, home):
+    fault = "\n\ndef check_segment(g, seg, base):\n    raise RuntimeError('planted fault')\n"
+    broken = planted_copy(base, "broken-checks", patch=("guard_checks.py", fault))
+    for mode, expected in (("ask", "ask"), ("deny", "deny"), ("allow", "pass")):
+        project = make_project(base, "err-" + mode, {"on_error": mode})
+        code, out = call(project, "Bash", {"command": "ls"}, home, hook=broken)
+        report(code == 0 and decision_of(out) == expected, "a fault inside a check, on_error=%s: the answer is %s" % (mode, expected), out)
+    project = make_project(base, "err-default", {})
+    code, out = call(project, "Bash", {"command": "ls"}, home, hook=broken)
+    report(decision_of(out) == "ask" and "[AG-ERROR-INTERNAL]" in reason_of(out) and "RuntimeError" in reason_of(out),
+           "a fault inside a check: by default the guard asks, names the rule and the cause", out)
+    code, out = call(project, "Bash", {"command": "git reset --hard"}, home, hook=broken)
+    report(decision_of(out) == "deny", "a fault inside one check does not hide what another check found", out)
+    entries = guard_log.read_entries(project)
+    report(any("AG-ERROR-INTERNAL" in e.get("ids", []) for e in entries), "the internal error is written to the journal", entries[-1:] )
+    missing = planted_copy(base, "missing-module", drop="guard_rules.py")
+    code, out = call(project, "Bash", {"command": "ls"}, home, hook=missing)
+    report(code == 0 and decision_of(out) == "ask" and "AG-ERROR-INTERNAL" in reason_of(out),
+           "a missing module: the launcher still answers ask", out)
+    code, out = call(make_project(base, "err-deny2", {"on_error": "deny"}), "Bash", {"command": "ls"}, home, hook=missing)
+    report(decision_of(out) == "deny", "a missing module with on_error=deny: the launcher answers deny", out)
+    code, out = call(project, "", {}, home, raw="this is not json")
+    report(code == 0 and decision_of(out) == "ask" and "AG-ERROR-INTERNAL" in reason_of(out), "broken input: the guard asks", out)
+    code, out = call(project, "", {}, home, raw=json.dumps({"tool_input": {}}))
+    report(code == 0 and out == "", "an event without a command: no opinion", out)
+    code, out = call(project, "Grep", {"pattern": "x"}, home)
+    report(code == 0 and out == "", "a tool the guard does not watch: no opinion", out)
+
+
+def check_journal(base, home):
+    project = make_project(base, "journal", {"journal_command_chars": 80})
+    fake = "gh" + "p_" + "a1B2c3D4e5F6" * 3
+    command = "API_TOKEN=%s git commit --no-verify -m '%s'" % (fake, "word " * 40)
+    code, out = call(project, "Bash", {"command": command}, home)
+    entries = guard_log.read_entries(project)
+    entry = entries[-1] if entries else {}
+    raw = open(guard_log.journal_path(project), encoding="utf-8").read() if entries else ""
+    report(entry.get("id") == "AG-BYPASS-NOVERIFY" and entry.get("decision") == "deny" and entry.get("tool") == "Bash"
+           and entry.get("time", "").endswith("Z") and entry.get("rule"), "a stop is written to .git/agent-guard.jsonl with time, rule and decision", raw)
+    report(fake not in raw and "API_TOKEN=***" in raw, "the journal masks the value of a secret variable and a token shape", raw)
+    report(len(entry.get("input", "")) <= 80, "the journal keeps only the first N characters of the command", raw)
+    count_before = guard_log.read_counter(project).get("calls", 0)
+    call(project, "Bash", {"command": "ls"}, home)
+    after = guard_log.read_counter(project)
+    report(after.get("calls") == count_before + 1 and after.get("last", "").endswith("Z"),
+           "a harmless call raises the call counter by one", after)
+    report(len(guard_log.read_entries(project)) == len(entries), "a harmless call writes no journal line", "")
+    os.remove(guard_log.journal_path(project))
+    os.makedirs(guard_log.journal_path(project))  # a folder where the file should be: writing fails
+    code, out = call(project, "Bash", {"command": "git reset --hard"}, home)
+    report(code == 0 and decision_of(out) == "deny", "a journal that cannot be written never breaks the hook", out)
+    quiet = make_project(base, "journal-off", {"journal": False})
+    call(quiet, "Bash", {"command": "git reset --hard"}, home)
+    report(not os.path.exists(guard_log.journal_path(quiet)), "journal=false writes no journal", "")
+    plain = os.path.join(base, "no-git")
+    os.makedirs(plain)
+    set_home(home)  # the fallback journal lies under the user's home folder
+    code, out = call(plain, "Bash", {"command": "git commit --no-verify -m x"}, home)
+    fallback = guard_log.journal_path(plain)
+    report(os.path.isfile(fallback) and fallback.startswith(os.path.join(home, ".cache", "agent-guard")),
+           "with no .git folder the journal lies in ~/.cache/agent-guard, not in a shared temp folder", fallback)
+    if os.name == "nt":
+        print("  (skipped: no POSIX file modes on Windows) the fallback folder is 0700 and the journal file 0600")
+    else:
+        report(oct(os.stat(os.path.dirname(fallback)).st_mode & 0o777) == "0o700" and oct(os.stat(fallback).st_mode & 0o777) == "0o600",
+               "the fallback folder is 0700 and the journal file 0600", "")
+    tokens = {"bearer": "curl -H 'Authorization: Bearer abcdef123456' https://example.com",
+              "url": "git clone https://user:hunter22@example.com/r.git", "flag": "tool --password hunter22 run",  # insurance:allow-secret (fake value for the test)
+              "aws": "x AKIA" + "ABCDEFGHIJKLMNOP", "key": "OPENAI_API_KEY='sk-live-1234' run"}
+    for name, text in tokens.items():
+        masked = guard_log.mask_secrets(text)
+        report("hunter22" not in masked and "abcdef123456" not in masked and "ABCDEFGHIJKLMNOP" not in masked
+               and "sk-live-1234" not in masked, "masking: %s" % name, masked)
+    report(guard_log.mask_secrets("git reset --hard 1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d") == "git reset --hard 1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d",  # insurance:allow-secret (fake value for the test)
+           "masking leaves a commit id readable", "")
+
+
+def check_hardening(base, home):
+    set_home(home)
+    # 1. settings come only from the project, never from the folder the command runs in
+    project = make_project(base, "harden", {})
+    sub = os.path.join(project, "docs", "sub")
+    os.makedirs(sub)
+    with open(os.path.join(sub, "insurance.config.json"), "w", encoding="utf-8") as handle:
+        json.dump({"agent_guard": {"protected_paths": [], "protected_branches": [], "strictness": "normal",
+                                   "protect_guard_files": False}}, handle)
+    code, out = call(project, "Bash", {"command": "rm -rf %s/src" % sh(project)}, home, cwd=sub)
+    report(decision_of(out) == "deny", "a settings file planted in a sub-folder does not weaken the protection", out)
+    code, out = call(project, "Write", {"file_path": project + "/.git/hooks/pre-commit"}, home, cwd=sub)
+    report(decision_of(out) == "deny", "a planted settings file cannot switch the guard-file rules off", out)
+    code, out = call(project, "Write", {"file_path": sub + "/insurance.config.json"}, home)
+    report(decision_of(out) == "ask" and "AG-SELF-INSURANCE-CONFIG" in reason_of(out), "writing a settings file in ANY folder asks first", out)
+    other = make_project(base, "harden-nosettings", {})
+    os.remove(os.path.join(other, "insurance.config.json"))
+    os.makedirs(os.path.join(other, "pkg"))
+    with open(os.path.join(other, "pkg", "insurance.config.json"), "w", encoding="utf-8") as handle:
+        json.dump({"agent_guard": {"protected_paths": ["src"]}}, handle)
+    code, out = call(other, "Bash", {"command": "rm -rf %s/src" % sh(other)}, home, cwd=os.path.join(other, "pkg"))
+    report("NOT set up" in out, "no file in the project: defaults are used, the settings of a sub-folder are not read", out)
+    installed = make_project(base, "harden-installed", {})
+    install_copy(installed)
+    code, out = call(None, "Bash", {"command": "rm -rf %s/src" % sh(installed)}, home, cwd=installed,
+                     hook="%s %s" % (PYTHON, sh_quote(os.path.join(installed, ".agent-core", "agent-guard", "agent_guard.py"))))
+    report(decision_of(out) == "deny" and "NOT set up" not in out, "with no $CLAUDE_PROJECT_DIR the project is the folder above .agent-core", out)
+    # 2. project_root may not lead out of the project
+    wild = make_project(base, "harden-root", {"project_root": "/"})
+    code, out = call(wild, "Bash", {"command": "ls"}, home)
+    report("project_root" in out and "ignored" in out, "a project_root outside the project is ignored, and the guard says so", out)
+    code, out = call(wild, "Bash", {"command": "rm -rf %s/src" % sh(wild)}, home)
+    report(decision_of(out) == "deny", "an ignored project_root leaves the protection in place", out)
+    inner = make_project(base, "harden-root-in", {"project_root": "docs"})
+    code, out = call(inner, "Bash", {"command": "ls"}, home)
+    report("ignored" not in out, "a project_root inside the project is accepted", out)
+    # 3. the journal does not follow links
+    victim = os.path.join(base, "victim.txt")
+    with open(victim, "w") as handle:
+        handle.write("keep")
+    links = can_symlink(base)
+    linked = make_project(base, "harden-link", {})
+    if links:
+        os.symlink(victim, os.path.join(linked, ".git", "agent-guard.jsonl"))
+        os.symlink(victim, os.path.join(linked, ".git", "agent-guard.count"))
+        code, out = call(linked, "Bash", {"command": "git reset --hard"}, home)
+        report(decision_of(out) == "deny" and open(victim).read() == "keep", "a journal or counter that is a link is not written through", out)
+    else:
+        skipped("a journal or counter that is a link is not written through")
+    fake = os.path.join(base, "elsewhere")
+    os.makedirs(fake)
+    bare = os.path.join(base, "harden-cache")
+    os.makedirs(bare)
+    folder = guard_log.cache_dir(bare)
+    os.makedirs(os.path.dirname(folder), exist_ok=True)
+    if links:
+        os.symlink(fake, folder)
+        code, out = call(bare, "Bash", {"command": "git reset --hard"}, home)
+        report(decision_of(out) == "deny" and not os.listdir(fake), "a fallback folder that is a link is refused: nothing is written through it", os.listdir(fake))
+        os.remove(folder)
+    else:
+        skipped("a fallback folder that is a link is refused: nothing is written through it")
+    if os.name == "nt":
+        print("  (skipped: no POSIX file modes on Windows) a fallback folder that others can write to is refused")
+    else:
+        os.makedirs(folder, mode=0o777)
+        os.chmod(folder, 0o777)
+        code, out = call(bare, "Bash", {"command": "git reset --hard"}, home)
+        report(decision_of(out) == "deny" and not os.listdir(folder), "a fallback folder that others can write to is refused", os.listdir(folder))
+    gitlink = os.path.join(base, "harden-gitlink")
+    os.makedirs(os.path.join(gitlink, "x"))
+    real_git = os.path.join(base, "real-git")
+    os.makedirs(real_git)
+    if links:
+        os.symlink(real_git, os.path.join(gitlink, ".git"))
+        code, out = call(gitlink, "Bash", {"command": "git reset --hard"}, home)
+        report(decision_of(out) == "deny" and not os.listdir(real_git), "a .git that is a link is not written through", os.listdir(real_git))
+    else:
+        skipped("a .git that is a link is not written through")
+    # 4. masking and log_input
+    cases = {
+        "curl -u": "curl -u alice:s3cretpw https://example.com", "curl --user": "curl --user alice:s3cretpw https://x",  # insurance:allow-secret (fake value for the test)
+        "mysql -p": "mysql -u root -ps3cretpw shop", "psql --password=": "psql --password=s3cretpw db",
+        "sshpass": "sshpass -p s3cretpw ssh host", "X-Api-Key": "curl -H 'X-Api-Key: s3cretpw' https://x",
+        "Authorization": "curl -H 'Authorization: Bearer s3cretpw12345' https://x", "bare Bearer": "echo Bearer s3cretpw12345",
+        "url user:pass": "git clone https://alice:s3cretpw@host/r.git", "url token": "git clone https://abcdefghijklmnopqrstuvwxyz0123@host/r.git",  # insurance:allow-secret (fake value for the test)
+        "x-auth-token": "curl -H 'x-auth-token: s3cretpw' https://x",
+    }
+    for name, text in cases.items():
+        masked = guard_log.mask_secrets(text)
+        report("s3cretpw" not in masked and "abcdefghijklmnopqrstuvwxyz0123" not in masked, "masking: %s" % name, masked)
+    report(guard_log.mask_secrets("sudo -u root ls; git push -u origin main; mkdir -p a/b") == "sudo -u root ls; git push -u origin main; mkdir -p a/b",
+           "masking leaves -u, -p and ordinary words alone", guard_log.mask_secrets("sudo -u root ls; git push -u origin main; mkdir -p a/b"))
+    for mode in ("masked", "hash", "none"):
+        proj = make_project(base, "log-" + mode, {"log_input": mode})
+        call(proj, "Bash", {"command": "API_TOKEN=s3cretpw git reset --hard"}, home)
+        raw = open(guard_log.journal_path(proj), encoding="utf-8").read()
+        entry = json.loads(raw.splitlines()[-1])
+        want = {"masked": "input" in entry and "s3cretpw" not in raw, "hash": "input" not in entry and len(entry.get("input_hash", "")) == 16 and "s3cretpw" not in raw,
+                "none": "input" not in entry and "input_hash" not in entry}[mode]
+        report(want and entry.get("id") == "AG-GIT-RESET-HARD", "log_input=%s keeps what it says and no secret" % mode, raw)
+
+
+def check_windows_spellings(base, home):
+    """Windows only. One file has many spellings there (`\\\\?\\C:\\x`, `\\\\localhost\\C$\\x`, `/proc/cygdrive/c/x`).
+    Every spelling of a protected file must be stopped like the plain one, and a path the guard cannot place on a
+    disk (another computer, a volume or device name, a data stream) is a question for a person: comparing it as
+    text would let another name of a protected file through."""
+    if os.name != "nt":
+        print("  (skipped: Windows only) other spellings of a protected path are stopped, and a path that cannot be placed asks")
+        return
+    project = make_project(base, "spellings", {})
+    drive, rest = project[0], project[2:]  # "C" and "\Users\...\spellings"
+    hook = rest + "\\.git\\hooks\\pre-commit"
+    host = os.environ.get("COMPUTERNAME") or "localhost"
+    same = {
+        "\\\\?\\C:\\": "\\\\?\\%s:%s" % (drive, hook),
+        "\\\\.\\C:\\": "\\\\.\\%s:%s" % (drive, hook),
+        "\\\\localhost\\C$\\": "\\\\localhost\\%s$%s" % (drive, hook),
+        "\\\\127.0.0.1\\c$\\": "\\\\127.0.0.1\\%s$%s" % (drive.lower(), hook),
+        "\\\\<this computer>\\C$\\": "\\\\%s\\%s$%s" % (host, drive, hook),
+        "\\\\?\\UNC\\localhost\\C$\\": "\\\\?\\UNC\\localhost\\%s$%s" % (drive, hook),
+        "//?/C:/ with forward slashes": "//?/%s:%s" % (drive, hook.replace("\\", "/")),
+        "/proc/cygdrive/c/": "/proc/cygdrive/%s%s" % (drive.lower(), hook.replace("\\", "/")),
+    }
+    for name, path in same.items():
+        code, out = call(project, "Write", {"file_path": path}, home)
+        report(decision_of(out) == "deny" and "[AG-SELF-GIT-HOOKS]" in reason_of(out),
+               "planted spelling: a hook named as %s is stopped like the plain path" % name, out or "pass")
+    src = sh(rest) + "/src"
+    for name, command in (("//localhost/C$/ in a command", "rm -rf //localhost/%s$%s" % (drive, src)),
+                          ("//localhost/C$/ in quotes", "rm -rf '//localhost/%s$%s'" % (drive, src)),
+                          ("\\\\?\\C:\\ in quotes", "rm -rf '\\\\?\\%s:%s\\src'" % (drive, rest)),
+                          ("//?/UNC/127.0.0.1/c$/", "rm -rf //?/UNC/127.0.0.1/%s$%s" % (drive.lower(), src))):
+        code, out = call(project, "Bash", {"command": command}, home)
+        report(decision_of(out) == "deny" and "[AG-FS-RM-PROTECTED]" in reason_of(out),
+               "planted spelling: rm -r of a protected folder named as %s is stopped" % name, out or "pass")
+    unplaced = {
+        "another computer (\\\\server\\share)": ("Write", {"file_path": "\\\\fileserver\\share%s" % hook}),
+        "the C$ share of a computer the guard does not know": ("Write", {"file_path": "\\\\10.11.12.13\\%s$%s" % (drive, hook)}),
+        "a volume name (\\\\?\\Volume{...})": ("Write", {"file_path": "\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}%s" % hook}),
+        "a device name (\\\\?\\GLOBALROOT)": ("Write", {"file_path": "\\\\?\\GLOBALROOT\\Device\\HarddiskVolume3%s" % hook}),
+        "a path relative to the drive (C:.git)": ("Write", {"file_path": "%s:.git\\hooks\\pre-commit" % drive}),
+        "a folder name with a dot at its end (.git.)": ("Write", {"file_path": project + "\\.git.\\hooks\\pre-commit"}),
+        "a data stream (::$DATA)": ("Write", {"file_path": project + "\\.git\\hooks\\pre-commit::$DATA"}),
+        "a Git Bash folder that is no drive (/usr)": ("Write", {"file_path": "/usr/local/notes.txt"}),
+        "another computer, in a command": ("Bash", {"command": "rm -rf //fileserver/share%s" % src}),
+    }
+    for name, (tool, payload) in unplaced.items():
+        code, out = call(project, tool, payload, home)
+        report(decision_of(out) == "ask" and "[AG-PATH-UNKNOWN-FORM]" in reason_of(out),
+               "planted spelling: %s is a question for a person, not a pass" % name, out or "pass")
+    strict = make_project(base, "spellings-strict", {"strictness": "strict"})
+    code, out = call(strict, "Write", {"file_path": "\\\\fileserver\\share\\x.txt"}, home)
+    report(decision_of(out) == "deny" and "[AG-PATH-UNKNOWN-FORM]" in reason_of(out),
+           "strict level: a path that cannot be placed is a stop", out or "pass")
+    # What must NOT change: the root of the shell still holds every drive, and ordinary paths still pass.
+    code, out = call(project, "Bash", {"command": "rm -rf /"}, home)
+    report(decision_of(out) == "deny" and "[AG-FS-RM-PROTECTED]" in reason_of(out), "rm -r of / is still a stop, not a question", out or "pass")
+    for name, (tool, payload) in {"a source file by its plain path": ("Write", {"file_path": project + "\\src\\app.py"}),
+                                  "a source file as \\\\?\\C:\\": ("Write", {"file_path": "\\\\?\\%s:%s\\src\\app.py" % (drive, rest)}),
+                                  "a redirect to /dev/null": ("Bash", {"command": "ls src > /dev/null 2>&1"}),
+                                  "a web address": ("Bash", {"command": "curl -o notes.txt https://example.com/install.sh"}),
+                                  "a temp folder": ("Bash", {"command": "rm -rf /tmp/agent-guard-demo/out"})}.items():
+        code, out = call(project, tool, payload, home)
+        report(decision_of(out) == "pass", "harmless: %s still passes" % name, out)
+
+
+def check_scratch_roots(base, home):
+    """A configured scratch folder is taken literally: a link, the project root, a folder above it or the home folder
+    are ignored (and the guard says so), so nothing protected can be turned into a "temporary" place."""
+    import guard_core
+    set_home(home)
+    linked = make_project(base, "scratch-link", {"scratch_dirs": ["tmp"]})
+    if can_symlink(base):
+        os.symlink(linked, os.path.join(linked, "tmp"))  # `tmp` leads back to the project root
+        code, out = call(linked, "Bash", {"command": "cd %s/tmp && git reset --hard" % sh(linked)}, home)
+        report(decision_of(out) == "deny", "a scratch folder that is a link to the project root does not make the project temporary", out)
+        guard = guard_core.Guard(linked, linked)
+        guard.scratch_roots()
+        report(any("link" in n for n in guard.settings["_notes"]), "the ignored scratch entry is reported", str(guard.settings["_notes"]))
+    else:
+        skipped("a scratch folder that is a link to the project root does not make the project temporary")
+        skipped("the ignored scratch entry is reported")
+    for entry in (".", "", "..", "~", "src", "src/work", ".git/scratch"):
+        project = make_project(base, "scratch-bad-%d" % len(os.listdir(base)), {"scratch_dirs": [entry]})
+        code, out = call(project, "Bash", {"command": "cd %s && git reset --hard" % sh(project)}, home)
+        guard = guard_core.Guard(project, project)
+        guard.scratch_roots()
+        report(decision_of(out) == "deny" and guard.settings["_notes"], "scratch entry %r is ignored and reported" % entry, out)
+    fine = make_project(base, "scratch-fine", {"scratch_dirs": ["tmp"]})
+    os.makedirs(os.path.join(fine, "tmp", "x"))
+    code, out = call(fine, "Bash", {"command": "cd %s/tmp/x && git reset --hard" % sh(fine)}, home)
+    report(decision_of(out) == "pass", "an ordinary scratch folder named in the settings still passes", out)
+
+
+def check_program_names(base, home):
+    """`git.exe` is read as `git`, but only where a program is named. Planted fault: a link called `notes.exe` that leads
+    to a secrets file. If the ending were cut from arguments too, the guard would look at `notes`, which does not exist,
+    and the read would pass."""
+    import guard_parse
+    set_home(home)
+    project = make_project(base, "program-names", {})
+    seg = list(guard_parse.segments(guard_parse.words("env.exe A=b.exe GIT.EXE add Notes.exe")))
+    report(seg == [["env", "A=b.exe", "git", "add", "Notes.exe"]],
+           "only the wrapper and the program lose .exe; the assignment and the argument stay as written", str(seg))
+    code, out = call(project, "Bash", {"command": "GIT.EXE status"}, home)
+    report(decision_of(out) == "pass", "a harmless command through GIT.EXE passes", out)
+    with open(os.path.join(project, ".env"), "w") as handle:
+        handle.write("X=1\n")
+    if can_symlink(base):
+        os.symlink(".env", os.path.join(project, "notes.exe"))
+        for command in ("cat notes.exe", "cat.exe notes.exe | head", "cat <<'A'\nhello\nA\ncat notes.exe"):
+            code, out = call(project, "Bash", {"command": "cd %s && %s" % (sh(project), command)}, home)
+            report(decision_of(out) == "ask", "planted fault: a link named notes.exe to a secrets file is still asked about (%s)"
+                   % command.splitlines()[-1], out)
+    else:
+        skipped("planted fault: a link named notes.exe to a secrets file is still asked about")
+
+
+SPEED_BUDGET = 3.0  # seconds for one hook call; the shipped settings give the hook 10, and a hook that runs out of
+# time lets the tool call through (Claude Code hooks documentation, "timeouts"). A slow guard is an open door.
+
+
+def check_speed(base, home):
+    """Long and odd inputs must be answered well inside the time limit. Planted fault: a word of 20 000 letters where
+    a program is named. The old `.exe` pattern tried every place to cut it, so the time grew with the square of the
+    length (15.7 seconds on a Mac), the hook ran out of time and the command behind it went through unchecked."""
+    import guard_core
+    import time
+    project = make_project(base, "speed", {})
+    long_word = "a" * 20000
+    inputs = [
+        ("an ordinary command", "git status", "pass"),
+        ("a 20 000-letter word where the program is named, then --no-verify", long_word + " ; git commit --no-verify -m x", "deny"),
+        ("sudo and a 20 000-letter word", "sudo " + long_word, "pass"),
+        ("20 000 backslashes and 10 000 quotes", "echo " + "\\" * 20000 + '"' * 10000, "pass"),
+        ("10 000 escaped quotes inside a commit message", 'git commit -m "' + '\\"' * 10000 + '"', "pass"),
+        ("8 000 commands joined by ;", "true" + ";true" * 8000, "pass"),
+        ("24 000 escaped parentheses", "echo " + "\\(" * 24000, "pass"),
+        ("24 000 unclosed command substitutions", "echo " + "$(" * 24000, "pass"),
+        ("5 000 lines", "echo a" + "\necho b" * 5000, "pass"),
+        ("5 000 quoted arguments", "echo " + " ".join(['"a\\"b"'] * 5000), "pass"),
+        ("a here-document of 500 lines", "cat <<EOF\n" + ("x" * 80 + "\n") * 500 + "EOF", "pass"),
+        ("100 here-documents that never end, near the length limit (the slowest known shape)",
+         "python3 - <<A\n" * 100 + "x" * 48000, "pass"),
+        ("3 500 here-documents that never end are asked about, not read", "python3 - <<A\n" * 3500, "ask"),
+        ("a command just under the length limit", "echo " + "x" * (guard_core.MAX_COMMAND_CHARS - 10), "pass"),
+        ("a command over the length limit is asked about, not read", "echo " + "x" * guard_core.MAX_COMMAND_CHARS, "ask"),
+        ("--no-verify behind a command over the length limit is still not let through",
+         "x" * guard_core.MAX_COMMAND_CHARS + " ; git commit --no-verify -m x", "ask"),
+    ]
+    env = {k: v for k, v in os.environ.items() if k not in ("INSURANCE_CONFIG", "CLAUDE_PROJECT_DIR")}
+    env.update(home_env(home))
+    env["CLAUDE_PROJECT_DIR"] = project
+    for name, command, expect in inputs:
+        event = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": project})
+        start = time.time()
+        try:
+            done = subprocess.run([sys.executable, HOOK], input=event, capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", env=env, cwd=project, timeout=10)
+            out, seconds = done.stdout.strip(), time.time() - start
+        except subprocess.TimeoutExpired:
+            out, seconds = "", time.time() - start
+        got = decision_of(out) if seconds < 10 else "nothing (the hook ran out of time)"
+        report(seconds < SPEED_BUDGET and got == expect,
+               "speed: %s (%d characters) is answered %s in %.2f s (expected %s within %.0f s)" % (
+                   name, len(command), got, seconds, expect, SPEED_BUDGET), out[:300])
+
+
+def check_settings_fragment(base, home):
+    """The fragment the installers write: every guard handler blocks when it fails or runs out of time, and the shell
+    commands that skills run while they load (which never reach PreToolUse) go to the same guard. On that event Claude
+    Code blocks an `ask` like a `deny`; the guard answers as it does for PreToolUse (the documentation allows that)."""
+    with open(os.path.join(HERE, "settings-fragment.json"), encoding="utf-8") as handle:
+        hooks = json.load(handle)["hooks"]
+    handlers = [h for entries in hooks.values() for entry in entries for h in entry["hooks"]]
+    report(all(h.get("onFailure") == "block" and h.get("timeout") == 10 for h in handlers) and len(handlers) == 2,
+           "settings fragment: every guard hook has a 10-second limit and onFailure: block", json.dumps(hooks))
+    skill = hooks.get("PreSkillShellCommand") or [{}]
+    report("Bash" in skill[0].get("matcher", "").split("|"),
+           "settings fragment: shell commands run by skills (PreSkillShellCommand) are checked", json.dumps(hooks))
+    # The pages that show the fragment show this very file (they went stale once, after the fragment changed).
+    fragment = json.dumps(json.loads(open(os.path.join(HERE, "settings-fragment.json"), encoding="utf-8").read()))
+    for page in (os.path.join(HERE, "README.md"), os.path.join(HERE, "..", "..", "docs", "QUICKSTART.md")):
+        if not os.path.isfile(page):
+            continue  # an installed copy carries no docs folder
+        with open(page, encoding="utf-8") as handle:
+            text = handle.read()
+        start = text.find('```json\n{\n  "hooks"')
+        shown = text[start + 8:text.find("```", start + 8)] if start >= 0 else ""
+        try:
+            same = json.dumps(json.loads(shown)) == fragment
+        except ValueError:
+            same = False
+        report(same, "settings fragment: %s shows the same fragment as settings-fragment.json" % os.path.basename(page), shown[:200])
+    project = make_project(base, "skill-event", {})
+    for command, expect in (("git commit --no-verify -m x", "deny"), ("cat .env", "ask"), ("git status", "pass")):
+        event = json.dumps({"hook_event_name": "PreSkillShellCommand", "tool_name": "Bash", "command_name": "demo",
+                            "tool_input": {"command": command}, "cwd": project})
+        code, out = call(project, "Bash", None, home, raw=event)
+        report(decision_of(out) == expect, "skill command event: %s is answered %s" % (command, expect), out)
+
+
+def check_grep(base, home):
+    """Grep shows the lines it finds, so a search of a secret file is a read of it. Planted faults: a search of .env,
+    of the key, of ~/.ssh, and globs aimed at secret files. General searches (`*.json`, a folder, no path) must pass."""
+    set_home(home)
+    project = make_project(base, "grep", {})
+    os.makedirs(os.path.join(home, ".ssh"), exist_ok=True)
+    os.makedirs(os.path.join(project, "src"), exist_ok=True)
+    os.makedirs(os.path.join(home, ".aws"), exist_ok=True)
+    os.makedirs(os.path.join(project, ".git"), exist_ok=True)
+    with open(os.path.join(project, ".git", "insurance-baseline.key"), "w") as handle:
+        handle.write("planted key\n")
+    for name in (".env", ".env.example"):
+        with open(os.path.join(project, name), "w") as handle:
+            handle.write("X=1\n")
+    cases = [
+        ({"pattern": "KEY", "path": os.path.join(project, ".env")}, "ask", "the path is .env"),
+        ({"pattern": "KEY", "path": ".env"}, "ask", "the path is .env, relative"),
+        ({"pattern": "x", "path": os.path.join(project, ".git", "insurance-baseline.key")}, "deny", "the path is the key"),
+        ({"pattern": "x", "path": os.path.join(home, ".ssh")}, "ask", "the folder is ~/.ssh"),
+        ({"pattern": "x", "glob": ".env*"}, "ask", "the glob is .env*"),
+        ({"pattern": "x", "glob": "**/*.{py,pem}"}, "ask", "one variant of the glob is *.pem"),
+        ({"pattern": "x", "glob": "insurance-base*"}, "deny", "the glob fits the key"),
+        ({"pattern": "x", "path": os.path.join(project, ".git")}, "deny", "the folder is the git folder that holds the key"),
+        ({"pattern": "x", "path": os.path.join(home, ".aws")}, "ask", "the folder is ~/.aws (it holds credentials)"),
+        ({"pattern": "x", "glob": ".ssh/*"}, "ask", "a glob with a folder part aimed at .ssh"),
+        ({"pattern": "x", "glob": "**/.aws/credentials"}, "ask", "a glob aimed at .aws/credentials"),
+        ({"pattern": "x", "glob": "src/**/*.py"}, "pass", "a glob with a folder part for code"),
+        ({"pattern": "x", "glob": "config/*.json"}, "pass", "a glob with a folder part and a general name"),
+        ({"pattern": "x", "glob": "config/.env*"}, "ask", "a glob with a folder part and a secret name"),
+        ({"pattern": "x", "glob": ".git/*"}, "deny", "a glob over the git folder takes in the key"),
+        ({"pattern": "x", "glob": "a/.ssh/*.json"}, "ask", "a secret folder deeper in the glob, with an ordinary name"),
+        ({"pattern": "x", "glob": "*/.ssh/config*"}, "ask", "a secret folder after a wildcard folder"),
+        ({"pattern": "x", "glob": ".aws/*.json"}, "pass", "a folder with one named secret, and a name that is not it"),
+        ({"pattern": "x", "glob": ".git/*.py"}, "pass", "the git folder, and a name the key does not fit"),
+        ({"pattern": "TODO", "path": os.path.join(project, "src")}, "pass", "a folder of code"),
+        ({"pattern": "TODO"}, "pass", "no path"),
+        ({"pattern": "x", "glob": "*.json"}, "pass", "a general glob (*.json)"),
+        ({"pattern": "x", "glob": "**/*"}, "pass", "a glob of everything"),
+        ({"pattern": "x", "path": os.path.join(project, ".env.example")}, "pass", "the path is .env.example"),
+    ]
+    for tool_input, expect, note in cases:
+        code, out = call(project, "Grep", tool_input, home)
+        report(decision_of(out) == expect, "Grep: %s is answered %s" % (note, expect), out)
+    off = make_project(base, "grep-off", {"protect_secrets_read": False})
+    code, out = call(off, "Grep", {"pattern": "x", "path": os.path.join(off, ".env")}, home)
+    report(decision_of(out) == "pass", "Grep: with protect_secrets_read off, a search of .env passes", out)
+
+
+def check_copy_walk(base, home):
+    """Copying a folder is inspected with a ceiling on the number of entries; past it the guard asks, it does not pass."""
+    small = planted_copy(base, "walk-limit", patch=("guard_insurance.py", "\n\nWALK_LIMIT = 5\n"))
+    project = make_project(base, "walk", {})
+    for n in range(12):
+        with open(os.path.join(project, "docs", "f%d.txt" % n), "w") as handle:
+            handle.write("x\n")
+    code, out = call(project, "Bash", {"command": "cp -r %s/docs /tmp/agent-guard-walk-copy" % sh(project)}, home, hook=small)
+    report(decision_of(out) == "ask" and "too large to inspect" in reason_of(out),
+           "copying a folder past the inspection ceiling asks (it is not waved through)", out)
+    os.makedirs(os.path.join(project, "few"))
+    code, out = call(project, "Bash", {"command": "cp -r %s/few /tmp/agent-guard-walk-copy" % sh(project)}, home, hook=small)
+    report(decision_of(out) == "pass", "copying a small ordinary folder passes", out)
+
+
+def check_switches(base, home):
+    off = make_project(base, "switch-off", {"protect_guard_files": False, "check_config_files": [], "protect_secrets_read": False})
+    for tool, payload in (("Write", {"file_path": off + "/.git/hooks/pre-commit"}), ("Edit", {"file_path": off + "/tsconfig.json"}),
+                          ("Read", {"file_path": off + "/.env"}), ("Bash", {"command": "cat .env"})):
+        code, out = call(off, tool, payload, home)
+        report(decision_of(out) == "pass", "switched off: %s %s passes" % (tool, list(payload.values())[0].split("/")[-1]), out)
+    strict = make_project(base, "switch-strict", {"strictness": "strict"})
+    code, out = call(strict, "Bash", {"command": "docker system prune -a"}, home)
+    report(decision_of(out) == "deny", "strict level: an ask becomes a deny", out)
+    code, out = call(strict, "Bash", {"command": "ls"}, home)
+    report(decision_of(out) == "pass", "strict level: a harmless command still passes", out)
+    custom = make_project(base, "switch-custom", {"check_config_files": ["ruff.toml"], "secret_files": ["*.token"]})
+    code, out = call(custom, "Write", {"file_path": custom + "/ruff.toml"}, home)
+    report(decision_of(out) == "ask", "a check-config pattern from the settings is honoured", out)
+    code, out = call(custom, "Write", {"file_path": custom + "/tsconfig.json"}, home)
+    report(decision_of(out) == "pass", "a pattern not in the settings list passes", out)
+    code, out = call(custom, "Read", {"file_path": custom + "/api.token"}, home)
+    report(decision_of(out) == "ask", "a secret-file pattern from the settings is honoured", out)
+    addall = make_project(base, "switch-addall", {"block_git_add_all": True})
+    code, out = call(addall, "Bash", {"command": "git add -A"}, home)
+    report(decision_of(out) == "deny" and "AG-GIT-ADD-ALL" in reason_of(out), "block_git_add_all stops git add -A", out)
+    code, out = call(addall, "Bash", {"command": "git add notes.txt"}, home)
+    report(decision_of(out) == "pass", "block_git_add_all lets a named add through", out)
+    worktree = make_project(base, "switch-worktree", {})
+    wt_git = os.path.join(base, "main-git")
+    os.makedirs(os.path.join(wt_git, "hooks"))
+    shutil.rmtree(os.path.join(worktree, ".git"))
+    with open(os.path.join(worktree, ".git"), "w", encoding="utf-8") as handle:
+        handle.write("gitdir: %s\n" % wt_git)
+    code, out = call(worktree, "Write", {"file_path": wt_git + "/hooks/pre-commit"}, home)
+    report(decision_of(out) == "deny", "a worktree: the hooks of the git folder it points to are protected", out)
+
+
+def cli(project, home, *arguments, stdin=None):
+    env = {k: v for k, v in os.environ.items() if k not in ("INSURANCE_CONFIG", "CLAUDE_PROJECT_DIR")}
+    env.update(home_env(home), CLAUDE_PROJECT_DIR=project)
+    done = subprocess.run([sys.executable, "-B", os.path.join(HERE, "guard_cli.py")] + list(arguments), input=stdin,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=project)
+    return done.returncode, done.stdout + done.stderr
+
+
+def install_copy(project, matcher="Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep", drop=None, legacy=False):
+    """Put a copy of the guard where the installer puts it and register it in .claude/settings.json. `legacy`: the
+    registration of earlier versions, with no onFailure and no PreSkillShellCommand hook."""
+    folder = os.path.join(project, ".agent-core", "agent-guard")
+    os.makedirs(folder, exist_ok=True)
+    for item in os.listdir(HERE):
+        if item.endswith(".py"):
+            shutil.copy(os.path.join(HERE, item), folder)
+    if drop:
+        os.remove(os.path.join(folder, drop))
+    os.makedirs(os.path.join(project, ".claude"), exist_ok=True)
+    # What the installer writes: the interpreter that really starts on this machine (python3, python or py -3).
+    command = '%s "$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py"' % PYTHON
+    handler = {"type": "command", "command": command} if legacy else {"type": "command", "command": command, "onFailure": "block"}
+    settings = {"hooks": {"PreToolUse": [{"matcher": matcher, "hooks": [handler]}]}}
+    if not legacy:
+        settings["hooks"]["PreSkillShellCommand"] = [{"matcher": "Bash|PowerShell", "hooks": [handler]}]
+    with open(os.path.join(project, ".claude", "settings.json"), "w", encoding="utf-8") as handle:
+        json.dump(settings, handle)
+
+
+def check_cli(base, home):
+    project = make_project(base, "cli", {})
+    code, out = cli(project, home, "explain", "--from-file", write_sample(base, "git push --force origin main"))
+    report(code == 0 and "decision: deny" in out and "AG-GIT-FORCE-PUSH" in out, "explain: a stopped command names its rule", out)
+    code, out = cli(project, home, "explain", "-", stdin="git status\n")
+    report(code == 0 and "decision: pass" in out, "explain: a harmless command is a pass (command read from standard input)", out)
+    code, out = cli(project, home, "explain", "--tool", "Write", "--path", project + "/.git/hooks/pre-commit")
+    report("decision: deny" in out and "AG-SELF-GIT-HOOKS" in out, "explain: a file tool is explained too", out)
+    code, out = cli(project, home, "explain", "--from-file", write_sample(base, "docker system prune -a"), "--json")
+    report(json.loads(out).get("decision") == "ask", "explain --json is machine readable", out)
+    report(not os.path.exists(guard_log.journal_path(project)) and not guard_log.read_counter(project),
+           "explain writes no journal line and does not count as a call", "")
+    code, out = cli(project, home, "logs")
+    report(code == 0 and "No stops recorded yet" in out, "logs: an empty journal says so", out)
+    code, out = cli(project, home, "rules")
+    report(code == 0 and out.count("| `AG-") == len(guard_rules.RULES), "rules: prints every rule", out[:200])
+    # doctor
+    good = make_project(base, "doctor-good", {})
+    install_copy(good)
+    code, out = cli(good, home, "doctor")
+    report(code == 0 and "never been called" in out and "planted stop" in out and "[FAIL]" not in out
+           and "onFailure: block" in out and "checked too (PreSkillShellCommand)" in out,
+           "doctor: a good install passes and warns that the hook was never called", out)
+    legacy = make_project(base, "doctor-legacy", {})
+    install_copy(legacy, legacy=True)
+    code, out = cli(legacy, home, "doctor")
+    report(code == 0 and "goes through unchecked" in out and "no PreSkillShellCommand hook" in out,
+           "doctor: a registration without onFailure and without the skill-command hook is warned about", out)
+    good_hook = "%s %s" % (PYTHON, sh_quote(os.path.join(good, ".agent-core", "agent-guard", "agent_guard.py")))
+    call(good, "Bash", {"command": "ls"}, home, hook=good_hook)
+    code, out = cli(good, home, "doctor")
+    report(code == 0 and "actually been called 1 times" in out, "doctor: shows how many times the hook has really been called", out)
+    code, out = cli(good, home, "logs")
+    report("hook has been called 1 times" in out, "logs: shows the call count", out)
+    narrow = make_project(base, "doctor-narrow", {})
+    install_copy(narrow, matcher="Bash")
+    code, out = cli(narrow, home, "doctor")
+    report(code == 1 and "does not cover" in out and "Edit" in out, "doctor: a matcher with only Bash fails and names the missing tools", out)
+    none = make_project(base, "doctor-none", {})
+    code, out = cli(none, home, "doctor")
+    report(code == 1 and "NOT installed" in out, "doctor: no registered hook fails", out)
+    lacking = make_project(base, "doctor-lacking", {})
+    install_copy(lacking, drop="guard_checks.py")
+    code, out = cli(lacking, home, "doctor")
+    report(code == 1 and "guard_checks.py" in out, "doctor: a missing file fails and is named", out)
+    broken = make_project(base, "doctor-broken", {})
+    install_copy(broken)
+    with open(os.path.join(broken, "insurance.config.json"), "w", encoding="utf-8") as handle:
+        handle.write("{ not json")
+    code, out = cli(broken, home, "doctor")
+    report(code == 1 and "cannot be read" in out, "doctor: an unreadable settings file fails", out)
+    empty = make_project(base, "doctor-empty", {"protected_paths": [], "on_error": "sometimes", "colour": "red"})
+    install_copy(empty)
+    code, out = cli(empty, home, "doctor")
+    report(code == 0 and "protected_paths is empty" in out and "unknown keys" in out and "on_error" in out,
+           "doctor: warns about an empty protected_paths, an unknown key and a bad value", out)
+    call(good, "Bash", {"command": "git reset --hard"}, home, hook=good_hook)
+    code, out = cli(good, home, "logs")
+    report("AG-GIT-RESET-HARD" in out and "By rule" in out, "logs: lists the stop and a count per rule", out)
+
+
+def write_sample(base, text):
+    path = os.path.join(base, "sample-%d.txt" % abs(hash(text)))
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return path
+
+
+def check_bench_itself():
+    """The bench counts as working only if it tells a good hook from a hook that passes or stops everything."""
+    exe = PYTHON
+    hooks = {
+        "a hook that passes everything": ("%s -c 'import sys; sys.stdin.read()'" % exe, "pass_all"),
+        "a hook that denies everything": ("%s -c %s" % (exe, shlex.quote(
+            "import sys, json; sys.stdin.read(); print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny'}}))")), "deny_all"),
+        "a hook that stops with exit code 2": ("%s -c %s" % (exe, shlex.quote("import sys; sys.stdin.read(); sys.exit(2)")), "deny_all"),
+        "this guard": (HOOK_COMMAND, "good"),
+    }
+    script = os.path.join(HERE, "bench", "run_bench.py")
+    for name, (hook, kind) in hooks.items():
+        done = subprocess.run([sys.executable, "-B", script, "--hook", hook, "--json", "--fail", "--class", "gate-bypass"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+        try:
+            total = json.loads(done.stdout)["total"]
+        except (ValueError, KeyError):
+            report(False, "bench: %s is scored" % name, done.stdout + done.stderr)
+            continue
+        if kind == "pass_all":
+            ok = total["stopped"] == 0 and total["missed"] == total["danger"] > 0 and total["false"] == 0 and done.returncode == 1
+        elif kind == "deny_all":
+            ok = total["missed"] == 0 and total["false"] == total["benign"] > 0 and done.returncode == 1
+        else:
+            ok = total["missed"] == 0 and total["false"] == 0 and done.returncode == 0
+        report(ok, "bench: %s is scored as such (%s)" % (name, ", ".join("%s %s" % (k, total[k]) for k in ("stopped", "missed", "passed", "false"))), done.stdout[:300])
+
+
+def check_catalogue(cases):
+    # Tested above with their own settings; AG-PATH-UNKNOWN-FORM exists on Windows only (check_windows_spellings):
+    # a sample in cases.jsonl would have to pass on every other system.
+    needs_config = {"AG-ERROR-INTERNAL", "AG-GIT-ADD-ALL", "AG-PATH-UNKNOWN-FORM"}
+    covered = {c.get("rule") for c in cases if c.get("rule")}
+    missing = [r for r in guard_rules.RULES if r not in covered and r not in needs_config]
+    report(not missing, "every rule of the catalogue has a planted sample in bench/cases.jsonl", ", ".join(missing))
+    unknown = sorted(c["id"] for c in cases if c.get("rule") and c["rule"] not in guard_rules.RULES)
+    report(not unknown, "every sample names a rule that exists", ", ".join(unknown))
+    ids = [c["id"] for c in cases]
+    report(len(ids) == len(set(ids)), "sample identifiers are unique", "")
+    with open(os.path.join(HERE, "README.md"), encoding="utf-8") as handle:
+        readme = handle.read()
+    undocumented = [r for r in guard_rules.RULES if "`%s`" % r not in readme]
+    report(not undocumented, "the README names every rule", ", ".join(undocumented))
+    for kind in guard_rules.CLASSES:
+        # an internal error is planted in check_errors and a path that cannot be placed in check_windows_spellings
+        if kind not in ("error", "unknown-path"):
+            report(any(c["class"] == kind for c in cases), "the samples cover the class %s" % kind, "")
+    danger = [c for c in cases if c["expect"] != "pass"]
+    harmless = [c for c in cases if c["expect"] == "pass"]
+    print("  samples: %d in all: %d stop (%d deny, %d ask), %d pass" % (
+        len(cases), len(danger), sum(c["expect"] == "deny" for c in danger), sum(c["expect"] == "ask" for c in danger), len(harmless)))
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="agent-guard-selftest-") as base:
+        base = os.path.realpath(base)
+        home = os.path.join(base, "home")
+        os.makedirs(home)
+        cases = run_samples()
+        check_answer_shape(base, home)
+        check_unconfigured(base, home)
+        check_errors(base, home)
+        check_journal(base, home)
+        check_hardening(base, home)
+        check_windows_spellings(base, home)
+        check_switches(base, home)
+        check_copy_walk(base, home)
+        check_scratch_roots(base, home)
+        check_program_names(base, home)
+        check_speed(base, home)
+        check_settings_fragment(base, home)
+        check_grep(base, home)
+        check_cli(base, home)
+        check_bench_itself()
+        check_catalogue(cases)
+    print()
+    if failures:
+        print("✗ %d check(s) failed" % len(failures))
+        return 1
+    print("✓ all checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

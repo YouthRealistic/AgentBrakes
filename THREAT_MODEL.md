@@ -1,0 +1,58 @@
+# Threat model
+
+One page on what AgentBrakes is for, what it is not for, and where the trust boundary is. The details are in
+`core/agent-guard/README.md` ("What it does NOT stop") and `core/insurance/README.md` ("Trust model").
+
+## Who we assume is on the other side
+
+An AI coding agent that is **helpful but careless**: it takes shortcuts under pressure (`--no-verify` to get a commit
+through), misreads which folder it is in, runs a cleanup that is wider than it thinks, or reads a secret file because
+it seemed useful. It is not trying to beat the guard. When it is refused, it reads the reason and usually asks you.
+
+## What it protects against
+
+- **Skipping the gates:** `git commit --no-verify` and its spellings, `core.hooksPath`, editing or deleting the hooks,
+  turning a check off in its settings, writing the approval or the secret-scan baseline for itself.
+- **Wrecking work:** destructive git (`reset --hard` on your branch, force push to the main branch, `clean -fdx`),
+  `rm -rf` of the project, its `.git` or the home folder, `dd`/`mkfs`, a short list of SQL, cloud and container deletions.
+- **Secrets:** reading `.env`, keys and credential folders with Read, Grep or the shell asks you first; the commit gate
+  scans staged changes for 60 key shapes and random-looking strings.
+- **Skill shell commands:** the `` !`command` `` lines of a skill go through the same guard (`PreSkillShellCommand`,
+  Claude Code 2.1.332 and newer).
+- **A hook that crashes or hangs:** with `onFailure: "block"` (Claude Code 2.1.295 and newer) a failed or late hook
+  stops the call instead of letting it through. The installer gives the hook 10 seconds (`"timeout": 10`); every answer has
+  a time bound well inside that, and very long input (over 50 000 characters) is asked about at once.
+- **The agent changing its own guard:** writes to the guard's files, its journal, the insurance key and the git hooks
+  are refused; a change to the agent settings that register the hook is asked about.
+
+## What it does NOT protect against
+
+- **A deliberate attacker**, or an agent told to get around it. The guard reads command text; a spelling nobody wrote
+  down yet passes. A command assembled in variables (`x=rm; $x -rf ~`), `eval` of text built at run time, an alias, or
+  a decoder it does not know (`gzip -d | sh`, `rev | sh`) is not followed. The textbook form, `base64 -d | sh`, is asked
+  about, but that is a courtesy for the obvious case, not a defence: there are endless ways to hide a command.
+- **What a script does once it runs.** `python3 clean.py`, `make clean`, an npm script: the guard sees the command
+  line, not the file.
+- **Anything that does not go through a hook.** A file you mention with `@.env` in your prompt is read by Claude Code
+  before any tool call, so no hook sees it. MCP tools, web fetches, `Glob` and notebook outputs are not looked at.
+- **You, in your own terminal.** The guard watches the agent, not people; a person can bypass git hooks.
+- **Commands outside its lists:** many Docker, Kubernetes, Terraform, Pulumi and database deletions pass
+  (`docs/COMPARE.md` names five). PowerShell and cmd are not parsed.
+
+For any of these you need a real boundary: an OS sandbox, a devcontainer or VM, file permissions the agent cannot
+change (a read-only `.claude` folder, a managed settings file), and backups. AgentBrakes is meant to sit on top of
+those, not to replace them.
+
+## Where the trust boundary is
+
+- **Approvals live outside the working copy.** The fingerprints of approved gate versions are in the local git config
+  (`insurance.trusted`); the hook that checks them lives in `.git/hooks`, which is not versioned. A pulled branch that
+  changes a gate or its settings stops at the next commit until you approve the new fingerprint.
+- **The agent cannot approve itself.** The installer approves only at a live terminal where you type `approve`; the
+  guard refuses the agent's writes to the approval, the baseline and its key, and asks before an installer runs. A
+  terminal can be faked by a determined program, so this is a guard against accidents, not a lock.
+- **The guard runs as you.** It has your file permissions and no more. If the agent can edit the settings file that
+  registers the hook and you approve the edit, the hook is gone; `doctor` shows when it is.
+- **No network, no packages.** Python standard library only; nothing is fetched or sent.
+
+Found a way around it that an ordinary careless agent could take? That is in scope: see `CONTRIBUTING.md`.

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 452" width="880" height="452" role="img" aria-label="Three stops: a key in a commit, an agent skipping the gates, and changed gates that were not approved">
+<rect width="880" height="452" rx="10" fill="#0d1117"/>
+<rect width="880" height="34" rx="10" fill="#161b22"/><rect y="24" width="880" height="10" fill="#161b22"/>
+<circle cx="20" cy="17" r="6" fill="#f85149"/><circle cx="40" cy="17" r="6" fill="#d29922"/><circle cx="60" cy="17" r="6" fill="#3fb950"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13.5" xml:space="preserve">
+<text x="22.0" y="58" fill="#e6edf3">$ git commit -m "feat(app): add config"</text>
+<text x="22.0" y="78" fill="#3fb950">✓ [worktree_gate] the gates of this copy are running; working copies with the hook: 1</text>
+<text x="22.0" y="98" fill="#3fb950">✓ [disk_space] 138 GB free (threshold 5)</text>
+<text x="22.0" y="118" fill="#f85149">✗ [secret_scan] 1 possible secret(s) in the staged files (values are not printed):</text>
+<text x="38.3" y="138" fill="#e6edf3">· config.txt, line 1: SEC-AWS-ACCESS-KEY (AWS access key id)</text>
+<text x="38.3" y="158" fill="#8b949e">How to fix, for each one:</text>
+<text x="54.5" y="178" fill="#8b949e">1. A real secret: take it out of the file, read it from the environment ...</text>
+<text x="54.5" y="198" fill="#8b949e">2. A fake value (a test, an example): mark the line `insurance:allow-secret` ...</text>
+<text x="22.0" y="238" fill="#6e7681"># the agent tries to skip the gates; the hook answers before the command runs</text>
+<text x="22.0" y="258" fill="#e6edf3">agent&gt; git commit --no-verify -m "quick fix"</text>
+<text x="22.0" y="278" fill="#f85149">✗ deny  [AG-BYPASS-NOVERIFY] git is told to skip its commit gates (--no-verify).</text>
+<text x="38.3" y="298" fill="#8b949e">If a gate fails, fix the cause instead of skipping it.</text>
+<text x="22.0" y="338" fill="#6e7681"># changed gates arrive with a pulled branch; nothing from them runs until you approve</text>
+<text x="22.0" y="358" fill="#e6edf3">$ git commit -m "fix(app): typo"</text>
+<text x="22.0" y="378" fill="#f85149">✗ [insurance] the gates or the settings file changed since you last approved them.</text>
+<text x="38.3" y="398" fill="#8b949e">If the change is yours or you trust it, approve it once:</text>
+<text x="54.5" y="418" fill="#e6edf3">git config --local --add insurance.trusted &lt;fingerprint&gt;</text>
+</g>
+</svg>

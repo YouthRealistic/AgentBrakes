@@ -1,0 +1,64 @@
+{
+  "_about": "Settings for the Insurance package. This file also holds the defaults: anything you leave out falls back to the package template. Turn a step off with \"enabled\": false. Regex strings are JSON-escaped (write \\\\. for a literal dot). The `agent_guard` section is read by the agent guard hook (core/agent-guard), not by the commit gates. Other parts of the repository may add their own sections to this file; the commit gates ignore them.",
+  "output": "full",
+  "steps": {
+    "disk_space": { "enabled": true, "min_free_gb": 5 },
+    "secret_scan": {
+      "enabled": true,
+      "allow_paths": [
+        "(^|/)\\.env\\.example$",
+        "(^|/)README\\.md$",
+        "^\\.gitleaksignore$",
+        "^\\.agent-core/agent-guard/selftest\\.py$"
+      ],
+      "extra_patterns": [],
+      "disabled_rules": [],
+      "allow_regex": [],
+      "entropy": true,
+      "baseline_file": "insurance.secrets-baseline.json"
+    },
+    "lockfile": {
+      "enabled": false,
+      "manifest_file": "package.json",
+      "lock_file": "package-lock.json",
+      "node_version_file": ""
+    },
+    "file_size": {
+      "enabled": true,
+      "max_lines": 800,
+      "code_paths": ["\\.(py|js|jsx|ts|tsx|mjs|cjs|go|rb|java|kt|rs|swift|sh)$"],
+      "exempt_paths": [
+        "(^|/)(tests?|__tests__|vendor|node_modules)/",
+        "\\.(test|spec)\\.[a-z]+$",
+        "\\.min\\.js$",
+        "^\\.agent-core/"
+      ]
+    },
+    "commit_message": {
+      "enabled": true,
+      "types": ["feat", "fix", "docs", "chore", "refactor", "test"],
+      "areas": [],
+      "require_area": true
+    },
+    "types": { "enabled": false, "command": "", "when_staged": "\\.(ts|tsx|mts|cts)$" },
+    "lint": { "enabled": false, "command": "", "when_staged": "\\.(js|jsx|ts|tsx|mjs|py)$" },
+    "tests": { "enabled": false, "command": "", "when_staged": "\\.(js|jsx|ts|tsx|mjs|py)$" }
+  },
+  "agent_guard": {
+    "protected_paths": [],
+    "guarded_roots": [],
+    "scratch_dirs": ["worktrees", ".claude/worktrees"],
+    "protected_branches": ["main", "master"],
+    "block_git_add_all": false,
+    "on_error": "ask",
+    "strictness": "normal",
+    "journal": true,
+    "journal_command_chars": 200,
+    "log_input": "masked",
+    "protect_guard_files": true,
+    "check_config_files": [".eslintrc*", "eslint.config.*", "tsconfig*.json", "pytest.ini", ".pre-commit-config.yaml", ".github/workflows/**", ".husky/**", "lefthook.yml", "insurance.secrets-baseline.json"],
+    "protect_secrets_read": true,
+    "secret_files": [".env", ".env.*", "*.pem", "id_rsa*", "id_ed25519*", ".npmrc", ".netrc", "credentials.json", "*.keystore", "~/.ssh/**", "~/.aws/credentials", "insurance-baseline.key"],
+    "secret_files_allow": [".env.example", ".env.sample", ".env.template", "*.pub"]
+  }
+}

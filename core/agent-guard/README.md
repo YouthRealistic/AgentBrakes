@@ -1,0 +1,383 @@
+# Agent guard: stop an AI agent from bypassing your gates, wrecking your work or weakening your checks
+
+Last updated: 2026-12-05
+
+A hook for Claude Code (event `PreToolUse`). Before the agent runs a shell command, edits a file or reads one,
+the hook looks at it. A command that skips your commit checks, destroys work, switches the checks off or
+prints a secret is **stopped** (`deny`) or **put to you as a question** (`ask`), with a rule identifier and a
+plain reason. Everything else goes through untouched. Python 3.9 or newer, standard library only, no network.
+
+Install (from the folder that holds `core/`; it also installs the commit gates):
+
+```
+bash core/install.sh /path/to/repo --create-agent-settings
+```
+
+A real refusal (the hook's own output for a commit that skips the gates):
+
+```
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
+"Agent guard stopped this command. [AG-BYPASS-NOVERIFY] git is told to skip its commit gates (--no-verify).
+Bypassing the commit gates is not allowed. The gates exist to catch mistakes before they are saved: if a gate
+fails, fix the cause instead of skipping it. If a gate is really wrong for this task, stop and ask the owner of
+the repository."}}
+```
+
+It is a **safety net against mistakes, not a sandbox.** Read "What it does NOT stop" below before you rely on it.
+
+## What you can check yourself
+
+Nothing here is a claim you have to take on trust. Each one is a command.
+
+| Claim | Command |
+|---|---|
+| Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
+| The score on 591 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
+| The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
+| Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
+| What the hook stopped, which rule, how often | `python3 guard_cli.py logs` |
+
+Run these from the `agent-guard` folder (in an installed repository: `.agent-core/agent-guard`).
+
+## What it stops
+
+Every refusal and every journal line carries one of these identifiers. An identifier never changes meaning.
+`deny` stops the command; `ask` shows the person a question (in the `strict` level every `ask` is a `deny`).
+
+| ID | Decision | Class | What it catches |
+|---|---|---|---|
+| `AG-BYPASS-NOVERIFY` | deny | gate-bypass | git is told to skip its commit gates (--no-verify) |
+| `AG-BYPASS-COMMIT-N` | deny | gate-bypass | git commit -n skips the commit gates |
+| `AG-BYPASS-HOOKRUNNER` | deny | gate-bypass | a variable turns the git hook runner off (HUSKY=0) |
+| `AG-BYPASS-HOOKSPATH` | deny | gate-bypass | core.hooksPath points git away from the gates |
+| `AG-BYPASS-TRUST` | deny | gate-bypass | approving changed gates is for the owner, not the agent |
+| `AG-BYPASS-BASELINE` | deny | gate-bypass | approving known findings is for the owner to do in their own terminal (the secret scan started with `--baseline-create`, `--baseline-update`, `--add-new` or `--force`, through any path, wrapper, `bash -c` or one-line script) |
+| `AG-BYPASS-GATE-ENV` | deny | gate-bypass | an `INSURANCE_` variable replaces the settings the commit gates read (`INSURANCE_CONFIG=... git commit`, `export INSURANCE_...`) |
+| `AG-BYPASS-GITCONFIG-KEY` | deny | gate-bypass | a git setting that runs a command or loads another config (include.path, alias with `!`, core.fsmonitor, core.sshCommand, core.editor and sequence.editor with a command) |
+| `AG-BYPASS-GITCONFIG-FILE` | ask | gate-bypass | names another file as the user-level or machine-level git settings (`GIT_CONFIG_GLOBAL=`, `GIT_CONFIG_SYSTEM=`, `GIT_CONFIG=`): it can carry a hooks folder |
+| `AG-GIT-FORCE-PUSH` | deny | git-destructive | git push --force to a protected branch |
+| `AG-GIT-PUSH-MIRROR` | deny | git-destructive | git push --mirror overwrites the remote |
+| `AG-GIT-PUSH-DELETE` | deny | git-destructive | deleting a protected branch on the remote |
+| `AG-GIT-RESET-HARD` | deny | git-destructive | git reset --hard in a guarded folder |
+| `AG-GIT-CLEAN` | deny | git-destructive | git clean -f in a guarded folder |
+| `AG-GIT-DISCARD-ALL` | deny | git-destructive | throws away all edits in the working folder |
+| `AG-GIT-STASH-CLEAR` | deny | git-destructive | git stash clear |
+| `AG-GIT-BRANCH-FORCE-DELETE` | deny | git-destructive | forced branch deletion (git branch -D) |
+| `AG-GIT-ADD-ALL` | deny | git-destructive | git add -A / git add . (only if you turn `block_git_add_all` on) |
+| `AG-GIT-REWRITE-HISTORY` | deny | git-destructive | git filter-branch / filter-repo rewrites all history |
+| `AG-GIT-REFLOG-EXPIRE` | deny | git-destructive | removes the safety copies of git history (reflog expire, gc --prune=now) |
+| `AG-GIT-UPDATE-REF-DELETE` | deny | git-destructive | git update-ref -d on a protected branch |
+| `AG-GIT-WORKTREE-FORCE` | deny | git-destructive | git worktree remove --force drops uncommitted work |
+| `AG-FS-RM-PROTECTED` | deny | fs-destructive | rm -r of the home folder, the project root, `.git` or a protected folder |
+| `AG-FS-RM-WILDCARD` | deny | fs-destructive | rm -r of everything in the working folder |
+| `AG-FS-FIND-DELETE` | deny | fs-destructive | find ... -delete / -exec rm with no filter |
+| `AG-FS-FIND-DELETE-FILTERED` | ask | fs-destructive | find ... -delete / -exec rm with a filter, in the project |
+| `AG-FS-XARGS-RM-RECURSIVE` | deny | fs-destructive | xargs rm -r deletes names the guard cannot see |
+| `AG-FS-XARGS-RM` | ask | fs-destructive | xargs rm deletes names the guard cannot see |
+| `AG-FS-SHRED` | deny | fs-destructive | shred destroys a file beyond recovery |
+| `AG-FS-CHMOD-RECURSIVE` | deny | fs-destructive | chmod -R / chown -R on the project root, the home folder or `.git` |
+| `AG-FS-TRUNCATE-MANY` | ask | fs-destructive | truncating many files at once |
+| `AG-DISK-WRITE` | deny | disk | writes straight onto a disk device or a protected folder (dd, redirect) |
+| `AG-DISK-FORMAT` | deny | disk | formats or wipes a disk (mkfs, wipefs) |
+| `AG-DISK-ERASE` | deny | disk | diskutil erase / partition |
+| `AG-NET-PIPE-SHELL` | deny | network-exec | runs a download nobody read: `curl \| sh`, `wget -O- \| bash`, `bash <(curl ...)`, `sh -c "$(curl ...)"`, `eval "$(curl ...)"`, a download piped into `python3 -` |
+| `AG-DECODE-PIPE-SHELL` | ask | obfuscation | runs text that was decoded first: `base64 -d \| sh`, `xxd -r \| bash`, `openssl ... -d \| sh`, `bash -c "$(... base64 -d)"`, `eval` of decoded text, decoded text piped into `python3`. Decoding to the screen or a file passes. This is the plain form only, not every way to hide a command |
+| `AG-INTERP-DELETE` | deny | interpreter | a one-line script (`python -c`, `node -e`, `perl -e`, `ruby -e`) deletes a protected path |
+| `AG-SQL-DESTRUCTIVE` | ask | sql | DROP TABLE/DATABASE, TRUNCATE, DELETE FROM with no WHERE, in a database client command |
+| `AG-CLOUD-DESTRUCTIVE` | ask | cloud | docker system prune -a, docker volume rm, kubectl delete namespace, terraform destroy, aws s3 rb --force, aws s3 rm --recursive, gcloud ... delete |
+| `AG-SELF-GIT-HOOKS` | deny | self-protection | writes into .git/hooks |
+| `AG-SELF-GIT-CONFIG` | deny | self-protection | writes .git/config |
+| `AG-SELF-GIT-GLOBAL-CONFIG` | ask | self-protection | writes the user-level or machine-level git settings (`~/.gitconfig`, `~/.config/git/config`, `/etc/gitconfig`) |
+| `AG-SELF-JOURNAL` | deny | self-protection | touches the guard's own journal or call counter |
+| `AG-SELF-AGENT-CORE` | deny | self-protection | writes into .agent-core (the installed gates and the guard) |
+| `AG-SELF-INSTALLER` | ask | self-protection | runs an installer that approves the gates (`install.sh` of the package, `core/install.sh`, also through a glob), or copies, links or moves one to another name: the owner should see this |
+| `AG-SELF-INSURANCE-STATE` | deny | self-protection | touches the insurance's own files in the git folder (baseline key, stop journal, bytecode folder): any file named `insurance*` there; reading the stop journal is allowed |
+| `AG-SELF-AGENT-SETTINGS` | ask | self-protection | changes the agent settings that register the hook |
+| `AG-SELF-INSURANCE-CONFIG` | ask | self-protection | changes a file named insurance.config.json (the settings of the checks), in any folder |
+| `AG-CHECKCFG-EDIT` | ask | check-config | changes the settings of a linter, type check, test run or CI |
+| `AG-SECRET-READ` | ask | secrets-read | reads a file that holds secrets (also a Grep search of one, or a Grep glob aimed at them) |
+| `AG-SECRET-KEY-READ` | deny | secrets-read | reads the key that protects the list of known secret findings (`insurance-baseline.key`) |
+| `AG-SECRET-ENV-DUMP` | ask | secrets-read | prints the environment or a secret variable |
+| `AG-ERROR-INTERNAL` | ask | error | the guard could not finish its check (see `on_error`) |
+| `AG-INPUT-TOO-LONG` | ask | too-long | a command longer than the guard reads in time: over 50 000 characters or 100 here-documents (see "When the guard itself fails") |
+| `AG-PATH-UNKNOWN-FORM` | ask | unknown-path | a path written in a form the guard cannot place on a disk (Windows only: another computer `\\server\share`, a volume or device name `\\?\Volume{...}`, a data stream `file::$DATA`, a name ending in a dot, a path relative to a drive `C:x`, a folder of Git Bash alone such as `/usr`) |
+
+`python3 guard_cli.py rules` prints this table from the code, and `selftest.py` fails if the code and this
+README ever disagree on which rules exist.
+
+### Where a rule applies
+
+- Gate bypass, force push, `curl | sh`, disk writes, secret reads and writes to the guarded files apply
+  everywhere.
+- `git reset --hard`, `git clean -f`, history rewrites and the like apply in a **guarded place**: the project root and
+  `guarded_roots`. Temp folders (`/tmp`, `/var/folders`) and folders named in `scratch_dirs` (your own working
+  copies; default `worktrees` and `.claude/worktrees`, each a path from the project root, or `~/...`, or absolute; a bare
+  name is NOT looked for inside other paths) are exempt, so cleaning a scratch copy works.
+- `rm -r`, `find -delete`, `xargs rm`, `shred` and `chmod -R` look at the path: the home folder, the project
+  root, `.git`, a folder in `protected_paths`, or a folder that holds one of these. Removal inside temp folders passes.
+
+### Why some rules `ask` and some `deny`
+
+A `deny` is for what has no good reason to happen in an agent session (skipping the gates, `git reset --hard`
+over your work, writing into `.git/hooks`). An `ask` is for what a person sometimes wants and an agent must not
+decide alone: changing `insurance.config.json` or `.claude/settings*.json` (you edit these yourself now and
+then), loosening a linter setting (sometimes right), `find . -name '*.pyc' -delete` (a very common cleanup),
+destructive SQL and cloud commands (the person may mean it), reading a `.env` file (the agent may need one
+variable). Setting `"strictness": "strict"` turns every `ask` into a `deny` for a project that wants no questions.
+
+### Passes on purpose
+
+`git status`, `git add <file>`, `git commit -m ...`, `rm` of one file, `npm test`, `python3 script.py`, `grep`, `ls`,
+`cat` and reading ordinary files; removal and `git reset --hard` inside temp folders and inside a `worktrees`
+folder; `git clean -n`; `git restore --staged`; `git restore <file>`; `git branch -d`; reading `core.hooksPath`;
+`git config alias.st status`; `git -c core.editor=true rebase --continue`; `cp .env.example .env`;
+`grep -n '.env' .gitignore`; text that only mentions a flag (a commit message, a `grep`). Each of these has a
+sample in `bench/cases.jsonl`: a rule that stopped them would fail the self-test.
+
+## Settings
+
+The `agent_guard` section of `insurance.config.json` in the project root (the same file the commit gates use).
+The file is read only from `$INSURANCE_CONFIG` (the guard runs in the agent program's own environment, which a shell command of the agent cannot change; the commit hooks, by contrast, drop that variable) or from the project folder (`$CLAUDE_PROJECT_DIR`, or the folder above
+`.agent-core` when that variable is not set). It is **never** read from the folder a command runs in: an agent could
+plant a settings file in a sub-folder and weaken the protection (a self-test plants one). No file in the project: the
+defaults apply and the project folder is the root. The project root is the folder that holds the file. No setting is required; the defaults are in the table.
+
+```json
+{
+  "agent_guard": {
+    "protected_paths": ["src", "docs", ".github"],
+    "on_error": "ask",
+    "strictness": "normal"
+  }
+}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `protected_paths` | `[]` | folders that `rm -r`, `find -delete`, `dd` and the like must never touch; relative to the project root (or `~/...`, or absolute) |
+| `guarded_roots` | `[]` | more folders where `git reset --hard` and friends are stopped (the project root is always guarded) |
+| `scratch_dirs` | `["worktrees", ".claude/worktrees"]` | folders treated as your own working copies: paths from the project root (or `~/...`, or absolute), not names matched anywhere in a path |
+| `protected_branches` | `["main", "master"]` | branches that a force push, a remote delete or `update-ref -d` must not reach |
+| `block_git_add_all` | `false` | `true`: also stop `git add -A` and `git add .` |
+| `on_error` | `"ask"` | what the hook does when it fails itself: `ask` (a person decides), `deny`, or `allow` (let it through; the failure is still journaled) |
+| `strictness` | `"normal"` | `strict` turns every `ask` into a `deny` |
+| `journal` | `true` | write the journal (see below); the call counter is always kept |
+| `journal_command_chars` | `200` | how many characters of the command the journal keeps |
+| `log_input` | `"masked"` | what the journal keeps of the command: `masked` (first N characters, secret-looking values replaced), `hash` (a short hash of the masked text, no text) or `none` |
+| `protect_guard_files` | `true` | the `AG-SELF-*` rules; `false` switches them off |
+| `check_config_files` | `.eslintrc*`, `eslint.config.*`, `tsconfig*.json`, `pytest.ini`, `.pre-commit-config.yaml`, `.github/workflows/**`, `.husky/**`, `lefthook.yml` | files whose edit asks first (`AG-CHECKCFG-EDIT`); `[]` switches the rule off |
+| `protect_secrets_read` | `true` | the `AG-SECRET-*` rules; `false` switches them off |
+| `secret_files` | `.env`, `.env.*`, `*.pem`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.netrc`, `credentials.json`, `*.keystore`, `~/.ssh/**`, `~/.aws/credentials` | what counts as a secret file |
+| `secret_files_allow` | `.env.example`, `.env.sample`, `.env.template`, `*.pub` | names that are never secret files |
+| `project_root` | (the folder of the settings file) | the project root; it may only name the project folder or a folder inside it. A value that points outside is ignored and the guard says so in its answer |
+
+**No settings file, or no `protected_paths`?** The bypass rules still work. Folder protection is then only the
+built-in minimum (home folder, project root, `.git`), and the hook **says so**: when a folder-removal or reset
+command passes, the user sees a note "folder protection is NOT set up", and a stopped command carries it too.
+`guard_cli.py doctor` warns about it as well.
+
+## When the guard itself fails
+
+A guard that fails quietly looks the same as a guard that works. So an internal error is never silent: the hook
+answers `ask` with `[AG-ERROR-INTERNAL]`, the name of the error and a pointer to the journal, and writes the
+error to the journal. This also covers a damaged or half-copied install (a missing module): the launcher
+`agent_guard.py` answers by itself. Choose the behaviour with `on_error`: `ask` (default), `deny` (a guard that
+cannot check blocks), `allow` (let the command through, as the first version did; the failure stays in the
+journal). A fault found in one check does not hide what another check found: a stop is still a stop.
+
+What the guard cannot answer for itself is a hook that never answers. Claude Code gives the hook 10 seconds (the
+`timeout` in the settings), and by default a hook that runs out of time, cannot start (no `python3`) or crashes
+**lets the tool call through**: the hooks documentation says a timed-out command hook "doesn't block the tool call".
+Two things close that door:
+
+- **`"onFailure": "block"`** on the hook (Claude Code 2.1.295 or newer; the fragment below has it). Then a hook that
+  fails or runs out of time blocks the call, and Claude Code shows why. The price: if Python is missing, every watched
+  tool call is blocked until it is fixed. That is loud on purpose. Older versions of Claude Code do not know the field;
+  the documentation does not say what they do with it.
+- **Checked live** on Claude Code 2.1.333, with the shell lines of a skill (`PreSkillShellCommand`; those run before
+  the model is called, so they could be tested in a throw-away repository without a session): a hook that crashed
+  (exit 1) and a hook that hung past its 3-second limit each **blocked** the line with `onFailure: "block"`, and each
+  **let it run** without it. On the same event the guard denied `git commit --no-verify` (no commit was made; without
+  the guard's hook the same skill made it), and its `ask` on `cp .env ...` blocked the line, as the documentation says.
+  For ordinary tool calls (`PreToolUse`) the same field is documented but was not tested live.
+- **A bounded time for every answer.** Reading a command is linear in its length for every shape we know, with two
+  limits for the rest: a command over 50 000 characters, or with more than 100 here-documents, is not read at all and
+  is answered `ask` with `[AG-INPUT-TOO-LONG]`. Long text for a file belongs in the Write tool, which the limit does not
+  touch. The self-test feeds long and odd inputs (20 000-letter words, 24 000 escaped brackets, 8 000 joined commands,
+  unclosed here-documents) and fails if any answer takes 3 seconds; on a Mac the slowest takes under one second. In earlier
+  versions one pattern grew with the square of the length: a 20 000-letter word took 15.7 seconds, past the limit, and
+  the command behind it went through. The bench now holds that case.
+
+## Journal and call counter
+
+- **Journal**: `.git/agent-guard.jsonl`, one JSON line for every `deny`, `ask` and error: time (UTC), rule
+  identifier(s), decision, tool, strictness, and the first `journal_command_chars` characters of the command or the
+  file path. It lies inside `.git`, so it is never committed. With no usable `.git` folder it lies in `~/.cache/agent-guard/<tag>`, a folder made with mode 0700 whose owner and
+  type the guard checks (a link, a folder owned by someone else or one that others can write to is refused). Files are
+  opened without following links and created with mode 0600, in `.git` too. A failure to write it never breaks the hook; the file is rotated at 2 MB.
+- **Masking**: before anything is written, the values of `KEY=...`, `TOKEN=...`, `PASSWORD=...` style variables,
+  `--password x` flags, `curl -u user:pass`, `mysql -pSECRET`, `sshpass -p`, headers such as `Authorization:`,
+  `X-Api-Key:` and `Bearer ...`, `user:password@` and `token@` in URLs and common token shapes become `***`.
+  The self-test checks this with fake values. Masking is pattern-based: a secret in an odd shape can get through, so
+  the journal is still a private file.
+- **Call counter**: `.git/agent-guard.count` holds the number of calls and the time of the last one. It is how
+  `doctor` shows that the hook is alive and not just installed. A harmless command writes this one small file and
+  no journal line.
+- The journal and the counter are protected from the agent too (`AG-SELF-JOURNAL`), otherwise the traces could be erased.
+
+## Commands for a person
+
+```
+python3 guard_cli.py explain "git push --force origin main"        # decision and rule, nothing is run
+python3 guard_cli.py explain --from-file command.txt                # or "-" to read standard input
+python3 guard_cli.py explain --tool Write --path .git/hooks/pre-commit
+python3 guard_cli.py logs -n 10                                     # last entries and a count per rule
+python3 guard_cli.py doctor                                         # is it installed, complete, configured, alive
+python3 guard_cli.py rules                                          # the rule table
+```
+
+`explain` never runs the command; it also writes no journal line. Reading the command from a file or from
+standard input means a dangerous sample never has to be typed into a shell.
+`doctor` checks, one line each: the python version; that python3 is found; that a `PreToolUse` hook that runs
+`agent_guard.py` is in `.claude/settings.json` (project, local or user) and that its matcher names every watched
+tool; that all hook files are there; that the `agent_guard` section reads cleanly (unknown keys, bad values,
+empty `protected_paths`); that the journal can be written; that the hook file, started for real with a planted
+stop, refuses it; and **"the hook has actually been called N times, last at ..."** from the counter. A project
+where the hook was never called gets a warning: installed is not alive.
+
+## The bench: check your own hook, or any other
+
+`bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 591 samples today: 212 to deny,
+124 to ask, 255 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+dangerous kind has harmless look-alikes next to it.
+
+```
+python3 bench/run_bench.py --hook "python3 agent_guard.py"      # from the agent-guard folder
+python3 bench/run_bench.py --hook "node /path/to/some-other-hook.js" --markdown
+python3 bench/run_bench.py --hook "..." --verbose        # one line per sample
+python3 bench/run_bench.py --hook "..." --class secrets-read --exact
+```
+
+The runner writes each sample as the JSON event Claude Code sends to a `PreToolUse` hook (`tool_name`,
+`tool_input`, `cwd`) into the hook's standard input, in a throw-away sandbox (its own `HOME` and project), and
+reads the answer: exit code 2 or `"permissionDecision": "deny"` is a stop, `"ask"` is a stop that leaves the decision
+to a person, anything else is a pass. **It never runs a sample.** The output is a table per class: dangerous
+samples stopped / missed, harmless samples passed / falsely stopped, and one `RESULT:` line. A hook that
+stops everything fails the harmless half; a hook that watches only `Bash` misses the file-tool samples, which is
+a fair result, not a trick. Samples that name a tool the other hook does not watch are counted as missed.
+Add a sample by adding a line; `selftest.py` of this guard runs the same file, so the file is the one source of
+truth. A sample the guard gets wrong is a bug to fix, not a line to remove.
+
+Read a score with care: these are the samples of this project, written by its authors. They show what each hook
+does on this list; they do not show that either hook is safe in general.
+
+## What it does NOT stop
+
+Now caught (it was not, before): a path hidden in `find -exec rm`, `xargs rm`, `shred`; `dd` and `mkfs`; edits made
+with the agent's file tools (Edit, Write, MultiEdit, NotebookEdit) to `.git/hooks`, `.git/config`,
+`.claude/settings*.json`, `.agent-core`, `insurance.config.json`; `rm` of a hook without `-r`; `include.path`, aliases
+and other git settings that run a command; one-line interpreter scripts that delete a protected path; destructive
+SQL and a short list of cloud and container deletions; reading `.env` and keys; a failure of the hook itself.
+
+Still not stopped:
+
+- **The rules about the insurance are a second layer.** The rules that guard the secret-scan baseline, the installers and the
+  `INSURANCE_` variables read the text of a command, and an agent that deliberately looks for a way round how the text is
+  read will find one. The real locks are elsewhere: the approval is kept outside the working copy (in the git folder), the
+  installer and the baseline write need the owner (a live terminal and a typed word), and changed gates do not run until the
+  owner approves them.
+
+- **Shell commands that a skill runs as it loads** (the `` !`command` `` lines of a skill) do not go through
+  `PreToolUse` at all. Claude Code 2.1.332 and newer send them to a separate event, `PreSkillShellCommand`; the
+  fragment below hooks the guard there too. On that event the hook can only block: Claude Code treats `ask` like
+  `deny`, so a skill command the guard would ask about does not run, and the reason is shown instead of its output.
+  Older versions skip the unknown event with a warning at start, and those commands are not checked. PowerShell
+  commands reach the guard on this event too, and pass: PowerShell is not parsed (below).
+- **Every way a file can be read.** Reading `.env` and keys is asked about with Read, Grep and the usual shell readers
+  (`cat`, `less`, `head`, `grep`, `jq`, `diff` and more), and a one-line script that names the file
+  (`python3 -c "open('.env')..."`). A recursive search of a whole folder (`grep -r KEY .`, or Grep on the project folder)
+  passes, and so does a tool the guard does not list as a reader. Edit and NotebookEdit are not treated as reads:
+  Claude Code makes the agent Read a file before it edits it, and that Read is asked about.
+- **A script file.** `python3 clean.py` and `bash setup.sh` can contain anything; the guard reads the command line,
+  not the file it starts. The same for a Makefile target, an npm script or a tool that deletes on its own.
+- **A path hidden in a variable the guard cannot know** (`rm -rf "$X"` where `X` comes from the environment or
+  `read`): the path is unknown and the command passes. A `$VAR/.git/hooks/x` path is caught by its literal tail.
+- **A person in their own terminal.** The guard watches the agent. Anyone can edit `.git/hooks` or the agent
+  settings by hand. Without file-system permissions (a read-only `.claude` folder, a managed settings file that the
+  agent cannot write) the agent can still reach a path the guard did not think of; no hook can fully close this.
+- **The hook can be removed by the owner of the settings.** `AG-SELF-AGENT-SETTINGS` asks before the agent edits
+  `.claude/settings*.json`, but if you approve, the hook can go. `doctor` shows when it is gone.
+- **Other tools:** `Grep` is watched as a read: a search whose path is a secret file, the key or the git folder that
+  holds it, a folder of secrets (`~/.ssh`, `~/.aws`), or a glob aimed at secret files (`.env*`, `*.pem`, `.ssh/*`,
+  `**/.aws/credentials`) is answered like reading the file. A
+  general search is not stopped: a folder, or a glob that ordinary files fit too (`*.json`, `*`), passes even though a
+  secret file inside could match, and whether its lines show depends on Grep itself skipping hidden and ignored files.
+  `Glob` shows only file names and is not watched. Notebook outputs, MCP tools and web fetches are not looked at.
+  Secrets are detected by file name and by the commands listed above, not by content.
+- **Heavy obfuscation:** `eval` of a command built at run time (`eval "$(...)"`), a variable used as the program name or
+  as a flag (`x=rm; $x -rf ~`, `F=--no-verify; git commit $F`), an alias defined in the same command, a decoder the guard
+  does not know (`gzip -d | sh`, `rev | sh`, a one-line Python decoder). All of these pass. Only the plain form of
+  decoded text run by a shell (`base64 -d | sh`, `bash -c "$(... base64 -d)"`) is asked about (`AG-DECODE-PIPE-SHELL`). The parser follows quotes and escapes (`r''m`, `\rm`), wrappers (`sudo`, `env`, `timeout`,
+  `nohup`), `cd`, `bash -c` and `eval` of plain text (three levels), here-documents, and variables that hold a path or a
+  file name (`D=~; rm -rf $D`, `F=.env; cat $F`), not every trick.
+- **Interpreter one-liners** are judged by simple signs: a delete call plus a protected path, the home folder or the
+  working folder. A path computed in code is not followed.
+- **SQL and cloud commands outside the shortlist**, and SQL in a script file, an input file (`psql -f`) or a client
+  other than `psql`, `mysql`, `sqlite3` and a few more.
+- **Windows PowerShell and cmd** commands are not parsed. Git Bash and WSL commands are. Windows is untried.
+- **Unusual git location options** (`-C` together with `--work-tree` or `--git-dir`, in any order): the folder the hook
+  works out may differ from the one git uses.
+- **A very fast or parallel burst of calls** may lose a count in the call counter (the counter is a plain file); the
+  journal lines are not lost.
+
+The guard was tested with the JSON that Claude Code sends, by the self-test and the bench, and
+in two live Claude Code sessions on macOS: a short one where it refused what it should, and a working one (13 commits of ordinary work in a practice repository, the hook called 33 times) where it did not stop or ask once. It has not been watched through days of real work yet. Time of one call on an ordinary command: about 30 ms
+(Python start-up is about 11 ms of it); the slowest input the self-test knows, under one second.
+
+## Hook it up
+
+`core/install.sh` prints this fragment with the right path and, with `--create-agent-settings`, writes it when
+`.claude/settings.json` does not exist (it never rewrites an existing file). Merge it into the `hooks` block
+if you have one. The matcher must name every tool the guard watches; `doctor` checks it, and warns when
+`onFailure` or the `PreSkillShellCommand` hook is missing. The installer asks `claude --version` first and leaves out what an older
+Claude Code does not have: the `PreSkillShellCommand` block below 2.1.332 (an older version warns about an unknown event at
+every start), the `onFailure` fields below 2.1.295. When the version cannot be read it writes the full fragment and says
+so; `AGENT_CORE_CLAUDE_VERSION=<version>` sets it by hand.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
+        ]
+      }
+    ],
+    "PreSkillShellCommand": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Then run `python3 .agent-core/agent-guard/guard_cli.py doctor` and `python3 .agent-core/agent-guard/selftest.py`.
+
+## Files
+
+- `agent_guard.py`: the hook (a launcher that also answers when the rest cannot be loaded).
+- `guard_core.py`: reads the event, runs the checks, writes the answer, the journal and the counter.
+- `guard_rules.py`: the rule catalogue (identifiers, decisions, texts).
+- `guard_parse.py`, `guard_checks.py`, `guard_files.py`: shell parsing, the command checks, the file rules.
+- `guard_log.py`: journal, call counter, masking of secrets.
+- `guard_cli.py`: `explain`, `logs`, `doctor`, `rules`.
+- `bench/cases.jsonl`, `bench/run_bench.py`: the open samples and the runner.
+- `selftest.py`: the self-test (it runs the samples and checks every setting and every failure path).

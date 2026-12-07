@@ -1,0 +1,187 @@
+# Insurance: commit gates for a repository
+
+Last updated: 2026-12-05
+
+**What it is.** A small package that stands in front of `git commit` and stops the mistakes that are cheap to
+catch now and expensive later. It installs into any git repository with one command and needs only `git`,
+`bash` and `python3` (standard library, no packages, no network).
+
+## What it protects you from
+
+| Trouble | Step that stops it |
+|---|---|
+| A key, token or password lands in a file, or in the text of a commit message (history keeps both forever) | `secret_scan` |
+| The commit message ignores the agreed format `type(area): summary` | `commit_message` |
+| A file grows without limit: new code files over the ceiling, big files getting bigger | `file_size` |
+| The npm lockfile drifts from the manifest or is built with the wrong Node, and CI fails later | `lockfile` |
+| The disk is nearly full and every command is about to fail at once (warns only) | `disk_space` |
+| The gates of one working copy silently do not run in another (`git worktree`) | worktree gate |
+| Type check, linter, tests are forgotten before a commit (off by default; you give the command) | `types`, `lint`, `tests` |
+
+Every stop is written to a journal, so after a while you can see which step really catches things.
+
+## Install
+
+Run from `core/insurance/`. This installs the gates only; `core/install.sh` in the parent folder installs the gates
+and the agent guard (see the main README).
+
+```
+bash install.sh /path/to/your/repository
+```
+
+It copies the package to `.agent-core/insurance`, creates `insurance.config.json` in the repository root (only if
+it does not exist yet), installs `.git/hooks/pre-commit` and `.git/hooks/commit-msg`, and prints what to set up
+next. Running it again is safe. A hook that was there before is set aside as `<name>.before-insurance` and still
+runs after the gates. Commit `.agent-core` and the settings file so every copy of the repository has them.
+
+Then check that it really works: `python3 .agent-core/insurance/selftest.py`. The self-test builds an empty
+temporary repository, installs the package and plants faults (a fake key in a file, a fake key in a message, a
+bad message, an oversized file, a lockfile step without a lockfile). It also runs `secret_selftest.py`: 61 planted fakes (one for each of the 60 rules, and one in a lock file), and 39 look-alikes (placeholders, uuids, hashes, lock files, base64 pictures,
+ordinary code) that must pass, plus the baseline and history commands. A 5000-line file is scanned in about 0.1 second. Every plant must stop the commit; the script
+prints a check mark or a cross per line and exits with 1 on any cross.
+
+## Settings: `insurance.config.json`
+
+One file in the repository root. The format is JSON because Python and Node both read it with no extra package;
+the price is that JSON allows no comments, so the explanation of every key lives here. Anything you leave out
+falls back to the defaults in `.agent-core/insurance/insurance.config.json`.
+
+| Key (under `steps`) | Meaning |
+|---|---|
+| `output` (top level, beside `steps`) | `"full"` (default): every step prints its own line. `"quiet"`: a commit that passes prints one line and every warning; a commit that is stopped prints everything, as in full output |
+| `<step>.enabled` | `true` or `false`. Every step can be turned off. |
+| `disk_space.min_free_gb` | warn below this many GB free (default 5) |
+| `secret_scan.allow_paths` | regular expressions of paths that may contain key-like text (examples, docs). The default lists only the README files, `.env.example` and the guard's own self-test file |
+| `secret_scan.extra_patterns` | your own rules: `[{"id": "SEC-MINE-1", "name": "...", "regex": "..."}]` (`id` is optional) |
+| `secret_scan.disabled_rules` | identifiers of rules to switch off, for example `["SEC-JWT"]` |
+| `secret_scan.allow_regex` | regular expressions; a line that matches one is never reported |
+| `secret_scan.entropy` | `true` (default), `false`, or `{"base64_min": 4.5, "hex_min": 3.6}` for the randomness check |
+| `secret_scan.baseline_file` | the baseline file (default `insurance.secrets-baseline.json`) |
+| `lockfile.manifest_file`, `lock_file` | defaults `package.json`, `package-lock.json` |
+| `lockfile.node_version_file` | e.g. `.nvmrc`; empty means "do not compare the Node version" |
+| `file_size.max_lines` | ceiling for one code file (default 800) |
+| `file_size.code_paths` / `exempt_paths` | regular expressions: which paths count as code, which are exempt |
+| `commit_message.types` | allowed types (default feat, fix, docs, chore, refactor, test) |
+| `commit_message.areas` | allowed areas; empty list means any letters, digits, `_ / + -` |
+| `commit_message.require_area` | `true`: the form `type(area): summary` is required |
+| `types`, `lint`, `tests` | `enabled`, `command` (use `{files}` for the staged files), `when_staged` (regex) |
+
+Three rules the steps follow:
+
+1. A step with nothing to check says so in one line instead of staying silent.
+2. A step that is on but lacks a file it needs (no `package-lock.json`, no `.nvmrc` when one is named) fails (`✗`) with
+   the hint "turn the step off in the settings or add the file". It never skips quietly.
+3. `types`, `lint`, `tests` are off by default and do nothing until you give them a command.
+
+## The secret scan
+
+`checks/secret_scan.py` reads the staged files from the index (what the commit would hold), the commit message, and, on request, the
+whole history. It has **60 rules**, each with an identifier that never changes meaning (`secret_scan.py --list-rules` prints them):
+
+| Group | Rules | Examples of identifiers |
+|---|---|---|
+| cloud | 6 | `SEC-AWS-ACCESS-KEY`, `SEC-AWS-SECRET-KEY`, `SEC-GCP-API-KEY`, `SEC-AZURE-STORAGE-KEY` |
+| payments | 4 | `SEC-STRIPE-SECRET-KEY`, `SEC-STRIPE-WEBHOOK-SECRET`, `SEC-SQUARE-ACCESS-TOKEN` |
+| code hosting and CI | 10 | `SEC-GITHUB-PAT`, `SEC-GITLAB-PAT`, `SEC-NPM-TOKEN`, `SEC-PYPI-TOKEN` |
+| AI services | 5 | `SEC-OPENAI-KEY`, `SEC-ANTHROPIC-KEY`, `SEC-GROQ-KEY`, `SEC-HUGGINGFACE-TOKEN` |
+| messengers and bots | 7 | `SEC-SLACK-TOKEN`, `SEC-DISCORD-BOT-TOKEN`, `SEC-TELEGRAM-BOT-TOKEN` |
+| mail services | 5 | `SEC-SENDGRID-KEY`, `SEC-MAILGUN-KEY`, `SEC-SMTP-URL-PASSWORD` |
+| databases | 7 | `SEC-DB-POSTGRES-URL`, `SEC-DB-MONGODB-URL`, `SEC-DB-JDBC-PASSWORD` |
+| private keys | 8 | `SEC-PEM-RSA-KEY`, `SEC-PEM-OPENSSH-KEY`, `SEC-PEM-PGP-KEY`, `SEC-PUTTY-KEY` |
+| tokens and basic auth | 5 | `SEC-JWT`, `SEC-BEARER-TOKEN`, `SEC-URL-BASIC-AUTH` |
+| generic | 3 | `SEC-GENERIC-PASSWORD`, `SEC-GENERIC-SECRET`, `SEC-HIGH-ENTROPY-STRING` |
+
+The generic rules look for a secret-like name (`password`, `secret`, `token`, `api_key` ...) next to a value that looks like a real secret: long
+enough, with digits, and random enough (Shannon entropy per character above a threshold). The entropy rule looks at long strings in a
+line that also holds such a word. They skip uuids, hashes (names like `*_hash`), paths, addresses, base64 pictures, variable
+references (`${X}`, `os.environ[...]`), and, for the generic rules, lock files, minified files and certificate files. Only exact key
+shapes are still looked for in those.
+
+**Exceptions, from narrow to wide**
+
+1. A line that contains `insurance:allow-secret` (for example `# insurance:allow-secret`) is never reported: use it for a fake on purpose.
+2. A value that is plainly a placeholder is not reported: it contains `example`, `xxxx`, `changeme`, `<your`, `your_`, `test_`, `dummy`,
+   `placeholder`, `sample`, `fake` and a few others, or is made of three characters or fewer. A private key header is never treated as a placeholder.
+3. `allow_regex`: lines that match. `allow_paths`: whole files. `disabled_rules`: whole rules.
+
+**What a stop shows:** the file, the line, the rule identifier, how to fix it (take it out, read it from the environment, mark a fake),
+and the reminder that a key that was ever in a file counts as exposed and must be replaced at the service. The value is never printed.
+
+**History:** `python3 .agent-core/insurance/checks/secret_scan.py --history` reads `git log -p` for every commit and every message.
+It prints the oldest commit that holds each finding, the file, the line and the rule identifier, and the length of the value (with its
+first four characters only when the value has 16 or more characters). Exit code 1 means findings.
+
+**Baseline (for a repository that already has findings).** The commit gate reads the whole staged file, so a file with an old finding
+would stop every commit that touches it. The baseline lists the findings that already exist, and the gate then stops only what is new.
+
+- `--baseline-create [--include-history]` writes `insurance.secrets-baseline.json` (and, the first time, a random key in the git
+  folder, `insurance-baseline.key`, readable by you only). `--baseline-show` lists the entries and marks the ones that no longer
+  exist. `--baseline-update` drops stale entries; `--add-new` also accepts the findings that exist now.
+- The file holds **keyed hashes** of rule, file and value, never the value. Without the key a weak password cannot be guessed from
+  the file. **Consequence:** the key belongs to one clone and does not travel with the repository, so in another clone the baseline
+  cannot be used (the gate says so and treats every finding as new). There you run `--baseline-create` again.
+- Writing the baseline changes what the gate lets through, so these commands ask for a terminal and for the typed word `accept`, and
+  refuse otherwise. That is a guard against a script doing it by accident. **It is not a lock:** a program can pretend to be a
+  terminal, so do not rely on it alone. Read every change of the baseline file in review, and keep the file and the key on the
+  agent guard's list of files it asks about (the default settings do).
+
+## Where things are
+
+- `gates/`: `pre-commit.sh` (thin entry), `base.sh` (the stop journal), `common.sh` (shared part),
+  `commit-msg.sh`, `worktree_gate.sh` (worktree gate with its own self-test), `hook-shim.sh` (the hook file).
+- `checks/`: `secret_scan.py` with `secret_rules.py`, `commit_message.py`, `file_size_ratchet.py`, `lockfile.sh`, `disk_space.sh`,
+  `run_command_step.py`, `insurance_config.py`.
+- The journal: `insurance-stops.tsv` inside the git folder (never committed). Read it with
+  `cut -f2 "$(git rev-parse --git-common-dir)/insurance-stops.tsv" | sort | uniq -c`.
+
+## What the package does NOT do
+
+- It is not a full security scanner: it knows 60 key shapes and has a randomness check, and it misses what has no known shape and no
+  secret-like name beside it (a bare random string, a password that is a plain word). Pair it with a scanner in CI.
+- It does not replace CI. It makes failures show up earlier, on your machine.
+- It checks commits made in this copy. A pull, a fast-forward or a clean merge brings commits that were made elsewhere:
+  git runs no pre-commit hook for them (on a merge commit only the message is checked). `secret_scan.py --history` reads
+  the whole history.
+- It does not protect against someone who bypasses git hooks on purpose. Hooks are a safety net, not a lock.
+- It does not change `core.hooksPath` or any other git setting. If your repository sets its own hooks directory,
+  the installer says so and installs no hooks; call the gates from your own hooks instead.
+- It does not run type checks, linters or tests unless you turn those steps on and give a command.
+- It does not touch the network and installs no packages.
+- Reinstalling over an older version overwrites package files but never deletes files that became obsolete.
+
+## Trust model
+
+The gates and the settings file are versioned with your repository, on purpose: every copy and every
+teammate gets the same checks. The cost is that a pulled branch can change what runs on your machine
+when you commit, exactly as with `npm` scripts, a `Makefile` or any versioned hook manager.
+
+To keep that from happening silently, the installed hook (it lives in `.git/hooks`, which is not
+versioned) fingerprints the gate files, the check files and the whole settings file before it runs
+anything. If the fingerprint is not one you approved, the commit stops and nothing from the changed
+files is run. The message shows how to see the change and the one command that approves it:
+
+    git config --local --add insurance.trusted <fingerprint>
+
+`install.sh` approves the version it installs, but only when you are at the keyboard: it asks for approval in a live
+terminal (standard input and output are a terminal), shows how many package files it installed and which commands the settings
+hold, and waits for you to type the word `approve`. Without a terminal (a script, an agent, CI) it approves nothing: it
+prints `installed, NOT approved yet` with the one command for you to run, exits 0, and the next commit stops with the same
+hint. `bash install.sh /path/to/repo --approve` approves on purpose without a terminal (your own CI). Neither way approves a
+command or a file that was in the repository before the installer came: it lists them and leaves them to you. A terminal is protection against an accident, not a lock: a script
+can fake one. The real protection is the agent guard (it asks before an installer runs and refuses to write the approval or
+the secret-scan baseline) and that the approvals live in the local git config, outside the working copy.
+
+The fingerprint covers every file of the package and the whole settings file that is in force (read as JSON, so spacing and key
+order do not matter): changing any threshold or pattern in it needs a new approval, which is the point, because a threshold
+decides what the gates let through. Compiled Python files are kept out of
+the working copy, and the hook computes the fingerprint in Python's isolated mode, so a file planted in
+the repository cannot run before the check. Approvals are stored in the local git config, so they
+never travel with the repository.
+
+Where the settings come from. The scripts read `INSURANCE_CONFIG` (a path), else `insurance.config.json` in the working copy,
+else the main copy's. Inside a git hook the variable is dropped before the gates run, so `INSURANCE_CONFIG=/x git commit` cannot
+swap the settings for one commit; it is honoured only if the owner set `git config --local insurance.allowEnvConfig true`
+(and then the file it names is fingerprinted like any other). The agent guard reads `$INSURANCE_CONFIG` too, but it runs in the
+agent program's own environment, which a command the agent runs cannot change; the guard also refuses commands that set
+`INSURANCE_*` variables. This is a tripwire against surprises, not a sandbox: once you approve a
+change, its code runs with your rights, so read it first.
