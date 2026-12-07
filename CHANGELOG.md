@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.2 (not released yet)
+## 1.2.2
 
 - A folder inside a protected folder is a part of it. `rm -r docs/img`, `Remove-Item -Recurse docs\img`, `rd /s` and
   `rsync --delete` into it are asked about (new rule `AG-FS-RM-INSIDE-PROTECTED`; refused in `strict`). Until now only

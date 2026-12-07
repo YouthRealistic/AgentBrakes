@@ -38,7 +38,8 @@ it seemed useful. It is not trying to beat the guard. When it is refused, it rea
   their common spellings three levels deep; a command nested deeper is asked about, not read. It does not know every
   option of every shell: an encoded PowerShell command written with the one-letter `-e` behind a word the guard does
   not know, a long option of `tar`, `curl` or `wget` shortened in a way not listed, a list of files tar reads from a file
-  (`--remove-files -T list.txt`), options that differ between `bash` and `zsh`, or `cmd` quoting rules passes.
+  (`--remove-files -T list.txt`), the `-C` folder of `tar --remove-files` written inside a bundle of letters
+  (`-czC docs`), options that differ between `bash` and `zsh`, or `cmd` quoting rules passes.
 - **Anything that does not go through a hook.** A file you mention with `@.env` in your prompt is read by Claude Code
   before any tool call, so no hook sees it. MCP tools, web fetches, `Glob` and notebook outputs are not looked at.
 - **You, in your own terminal.** The guard watches the agent, not people; a person can bypass git hooks.
