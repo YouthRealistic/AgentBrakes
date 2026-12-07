@@ -420,6 +420,9 @@ def check_renames():
         except (OSError, NotImplementedError, AttributeError):
             have_link = False  # Windows without the privilege to create symbolic links
         git("add", "notes.txt", *(["link.txt"] if have_link else []))
+        if have_link and (git("config", "--get", "core.symlinks")[1].strip() == "false"
+                          or not git("ls-files", "-s", "link.txt")[1].startswith("120000")):
+            have_link = False  # git stores the link as a plain file here (core.symlinks is off, as on Windows)
         git("commit", "-q", "-m", "feat(a): start")
         git("mv", "notes.txt", "renamed.txt")
         with open(os.path.join(repo, "renamed.txt"), "a") as handle:
@@ -441,7 +444,7 @@ def check_renames():
                    "a secret in a file that changed its type (link to regular file) is caught", kinds + out)
             git("reset", "-q", "--hard")
         else:
-            print("  (skipped: no symlink privilege) a secret in a file that changed its type (link to regular file) is caught")
+            print("  (skipped: no symbolic links here) a secret in a file that changed its type (link to regular file) is caught")
         git("mv", "notes.txt", "moved.txt")
         git("add", "moved.txt")
         code, out = run([sys.executable, SCRIPT], repo, env)
