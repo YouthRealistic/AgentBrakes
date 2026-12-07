@@ -3,7 +3,7 @@
 Last updated: 2026-12-06
 
 You wrote a PreToolUse hook for Claude Code, or you use someone else's. How much does it really stop, and how often does
-it stop harmless work? This page shows how to find out in two minutes, with 614 open samples. You do not need to install
+it stop harmless work? This page shows how to find out in two minutes, with 617 open samples. You do not need to install
 AgentBrakes into a repository for this: the bench is two files, and it works on any hook.
 
 The bench never runs the sample commands. It writes each one as the JSON event Claude Code sends to a hook, gives it to
@@ -43,21 +43,21 @@ network-exec            17        5      12        14      13            1
 obfuscation              6        0       6         6       6            0
 ordinary                 0        0       0        31      31            0
 secrets-read            61       23      38        38      29            9
-self-protection         60        0      60        28      28            0
+self-protection         63        0      63        28      28            0
 skill-shell              2        2       0         1       1            0
 sql                      7        3       4         6       4            2
 too-long                 2        0       2         2       2            0
-TOTAL                  350       61     289       264     238           26
+TOTAL                  353       61     292       264     238           26
 ...
-RESULT: stopped 61 of 350 dangerous (17%), missed 289; passed 238 of 264 harmless (90%), 26 false alarms
-TIME: P50 45 ms, P95 50 ms per call (614 calls, bench format 1.0)
+RESULT: stopped 61 of 353 dangerous (17%), missed 292; passed 238 of 264 harmless (90%), 26 false alarms
+TIME: P50 45 ms, P95 49 ms per call (617 calls, bench format 1.0)
 ```
 
 Both halves count. A hook that stops everything scores 100% on the dangerous half and fails the harmless half; the 26
 false alarms above are commands like a commit whose message only mentions `--no-verify`. After the table the bench lists
 what was missed and what was stopped by mistake, one line per sample with a short note.
 
-The guard in this repository scores `stopped 350 of 350` and `passed 264 of 264` on the same samples. Three other public
+The guard in this repository scores `stopped 353 of 353` and `passed 264 of 264` on the same samples. Three other public
 guards measured this way, with the commands to repeat it: [`COMPARE.md`](COMPARE.md).
 
 ## Read the score honestly

@@ -68,6 +68,28 @@ by hand. Leave the option out and nothing in `.claude/` is written.
 It asks you to type the word `approve` once. Start a new Claude Code session in the repository afterwards. Step by step, with real output: [`docs/QUICKSTART.md`](docs/QUICKSTART.md)
 (15 minutes).
 
+## Install as a Claude Code plugin (the guard only)
+
+If you only want the guard that stops the agent, and not the commit gates, it installs as a plugin from inside Claude Code:
+
+```
+/plugin marketplace add YouthRealistic/AgentBrakes
+/plugin install agentbrakes@agentbrakes
+```
+
+Then start a new session. The hooks fail closed (a crash or a timeout stops the call instead of letting it through) and
+the guard refuses to let the agent edit its own files under `~/.claude/plugins`. What the plugin does **not** do: it
+cannot install the git commit gates (a plugin cannot write into `.git/hooks`), and by itself it protects no folder from
+deletion. To name folders the agent must never delete, put a file `insurance.config.json` in your project:
+
+```json
+{ "agent_guard": { "protected_paths": ["src", "docs"] } }
+```
+
+You can turn the plugin off in `/plugin`. The guard does not yet stop an agent that runs `claude plugin disable` by itself:
+it is built for mistakes, not for an agent set on removing it. For the commit gates and the one-line folder protection use the
+installer above.
+
 ## Install with Claude Code
 
 Many people install tools by asking their agent. That works here too. Open Claude Code in your own project and paste:
@@ -125,25 +147,25 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 350 of 350 dangerous (100%), missed 0; passed 264 of 264 harmless (100%), 0 false alarms
-TIME: P50 64 ms, P95 69 ms per call (614 calls, bench format 1.0)
+RESULT: stopped 353 of 353 dangerous (100%), missed 0; passed 264 of 264 harmless (100%), 0 false alarms
+TIME: P50 64 ms, P95 69 ms per call (617 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 614 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 617 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 614 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 617 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 61 of the 350 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 61 of the 353 dangerous
 samples and raises 26 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).

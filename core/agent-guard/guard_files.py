@@ -120,7 +120,28 @@ def self_protection_rule(g, path):
         return "AG-SELF-AGENT-SETTINGS"
     if low in global_git_configs(home):
         return "AG-SELF-GIT-GLOBAL-CONFIG"
+    if any((low + "/").startswith(root) for root in plugin_roots(home)):
+        return "AG-SELF-PLUGIN"  # the guard may run from here when it is installed as a plugin
     return None
+
+
+def plugin_roots(home):
+    """The folders (case-folded, ending in a slash) where Claude Code keeps installed plugins: under the home folder, under
+    $CLAUDE_CONFIG_DIR when it is set, and the `.claude/plugins` folder this guard itself runs from. A folder given by a
+    link is kept in both forms (as written and as resolved): a write target is compared in its resolved form, but the
+    owner may have written either."""
+    roots = [home + "/.claude/plugins/"]
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or ""
+    if config:
+        for form in (os.path.abspath(config), os.path.realpath(config)):
+            roots.append(fold(to_guard(form)).rstrip("/") + "/plugins/")
+    marker = "/.claude/plugins/"  # not any folder named "plugins": a project may have one
+    here = os.path.dirname(os.path.abspath(__file__))
+    for form in (here, os.path.realpath(here)):
+        text = fold(to_guard(form)).rstrip("/") + "/"
+        if marker in text:
+            roots.append(text[:text.index(marker) + len(marker)])
+    return sorted(set(roots))
 
 
 def global_git_configs(home):

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 (not released yet)
+
+- Install the guard as a Claude Code plugin: `/plugin marketplace add YouthRealistic/AgentBrakes`, then
+  `/plugin install agentbrakes@agentbrakes`. The plugin is the guard only; the commit gates still come from the installer.
+  Checked live: with the plugin a `git commit --no-verify` run by a skill was stopped, without it the commit went through.
+- New rule `AG-SELF-PLUGIN` (deny): the agent may not write into `~/.claude/plugins`, where the plugin keeps the guard.
+- Bench: 617 samples (353 to stop, 264 to pass); the three new ones are the plugin folder. Earlier posts quote the
+  numbers of 1.1.0 (614 and 350).
+
 ## 1.1.0
 
 - Easier install. `--protect src,docs` names the folders the agent must never delete, so the settings file is not edited

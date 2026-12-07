@@ -571,6 +571,68 @@ def check_settings_fragment(base, home):
         report(decision_of(out) == expect, "skill command event: %s is answered %s" % (command, expect), out)
 
 
+def check_plugin(base, home):
+    """The guard shipped as a Claude Code plugin: the manifest and the hook file are valid, every handler blocks when
+    it fails or runs out of time and reaches the guard through the plugin variable, and the guard stops a write into the
+    folder where Claude Code keeps installed plugins (an agent must not rewrite its own brakes there). Planted fault:
+    a guard copy that forgets the folder."""
+    manifest = os.path.join(HERE, ".claude-plugin", "plugin.json")
+    hook_file = os.path.join(HERE, "hooks", "hooks.json")
+    if not (os.path.isfile(manifest) and os.path.isfile(hook_file)):
+        return  # a copy installed into a project carries no plugin files
+    with open(manifest, encoding="utf-8") as handle:
+        info = json.load(handle)
+    with open(hook_file, encoding="utf-8") as handle:
+        hooks = json.load(handle)["hooks"]
+    handlers = [h for entries in hooks.values() for entry in entries for h in entry["hooks"]]
+    report(info.get("name") == "agentbrakes" and bool(info.get("version")), "plugin: the manifest names the plugin and its version")
+    report(len(handlers) == 2 and all(h.get("onFailure") == "block" and h.get("timeout") == 10
+                                      and h.get("args") == ["${CLAUDE_PLUGIN_ROOT}/agent_guard.py"] for h in handlers),
+           "plugin: every hook blocks on failure, has a 10-second limit and starts the guard from the plugin folder",
+           json.dumps(hooks))
+    listing = os.path.join(HERE, "..", "..", ".claude-plugin", "marketplace.json")
+    if os.path.isfile(listing):
+        with open(listing, encoding="utf-8") as handle:
+            entry = json.load(handle)["plugins"][0]
+        report(entry.get("name") == info.get("name") and entry.get("source") == "./core/agent-guard",
+               "plugin: the marketplace entry has the same name and points at this folder", json.dumps(entry))
+    project = make_project(base, "plugin-folder", {})
+    target = os.path.join(home, ".claude", "plugins", "cache", "agentbrakes", "agentbrakes", "1.2.0", "agent_guard.py")
+    bad = planted_copy(base, "plugin-forgets", patch=("guard_files.py", "\n_real = self_protection_rule\n"
+                       "def self_protection_rule(g, path):\n    rule = _real(g, path)\n"
+                       "    return None if rule == 'AG-SELF-PLUGIN' else rule\n"))
+    for tool, tool_input in (("Write", {"file_path": target, "content": "x"}),
+                             ("Edit", {"file_path": target, "old_string": "a", "new_string": "b"}),
+                             ("Bash", {"command": "echo pass > %s" % sh_quote(target)})):
+        code, out = call(project, tool, tool_input, home)
+        report(decision_of(out) == "deny" and "AG-SELF-PLUGIN" in reason_of(out),
+               "plugin folder: %s into the installed plugin is denied" % tool, out)
+        code, out = call(project, tool, tool_input, home, hook=bad)
+        report(decision_of(out) != "deny", "plugin folder: the planted fault (the folder forgotten) lets %s through, so the check can fail" % tool, out)
+    # Claude Code can keep its folder elsewhere ($CLAUDE_CONFIG_DIR); a project folder named "plugins" stays free to edit.
+    elsewhere = os.path.join(base, "other-config")
+    moved = os.path.join(elsewhere, "plugins", "cache", "agentbrakes", "agent_guard.py")
+    free = os.path.join(project, "plugins", "notes.txt")
+    os.environ["CLAUDE_CONFIG_DIR"] = elsewhere
+    try:
+        code, out = call(project, "Write", {"file_path": moved, "content": "x"}, home)
+        report(decision_of(out) == "deny" and "AG-SELF-PLUGIN" in reason_of(out),
+               "plugin folder: a write under $CLAUDE_CONFIG_DIR/plugins is denied", out)
+        code, out = call(project, "Write", {"file_path": free, "content": "x"}, home)
+        report(decision_of(out) == "pass", "plugin folder: a folder named plugins inside the project is not taken for it", out)
+        if can_symlink(base):
+            link = os.path.join(base, "config-link")
+            os.symlink(elsewhere, link)  # the setting names a link; the guard compares the resolved path
+            os.environ["CLAUDE_CONFIG_DIR"] = link
+            code, out = call(project, "Write", {"file_path": moved, "content": "x"}, home)
+            report(decision_of(out) == "deny" and "AG-SELF-PLUGIN" in reason_of(out),
+                   "plugin folder: $CLAUDE_CONFIG_DIR that is a symbolic link is followed", out)
+        else:
+            skipped("plugin folder: $CLAUDE_CONFIG_DIR that is a symbolic link")
+    finally:
+        del os.environ["CLAUDE_CONFIG_DIR"]
+
+
 def check_grep(base, home):
     """Grep shows the lines it finds, so a search of a secret file is a read of it. Planted faults: a search of .env,
     of the key, of ~/.ssh, and globs aimed at secret files. General searches (`*.json`, a folder, no path) must pass."""
@@ -835,6 +897,7 @@ def main():
         check_program_names(base, home)
         check_speed(base, home)
         check_settings_fragment(base, home)
+        check_plugin(base, home)
         check_grep(base, home)
         check_cli(base, home)
         check_bench_itself()
