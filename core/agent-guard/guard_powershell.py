@@ -183,7 +183,10 @@ class Reader:
 
     def paths(self, word):
         """The paths one word names (a comma list names several), with forward slashes."""
-        return [self.value_of(part).replace("\\", "/") for part in word.split(LIST) if part]
+        # A variable of the environment the guard does not know is written the way the shell checks know an unknown
+        # variable (`$TEMP`): left as `$env:TEMP`, its colon reads on Windows as a drive or a data stream.
+        return [re.sub(r"\$(?:\{env:(\w+)\}|env:(\w+))", lambda m: "$" + (m.group(1) or m.group(2)),
+                       self.value_of(part), flags=re.I).replace("\\", "/") for part in word.split(LIST) if part]
 
     @staticmethod
     def parameter(word):

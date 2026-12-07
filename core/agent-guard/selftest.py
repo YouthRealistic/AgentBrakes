@@ -487,8 +487,9 @@ def check_program_names(base, home):
         skipped("planted fault: a link named notes.exe to a secrets file is still asked about")
 
 
-SPEED_BUDGET = 3.0  # seconds for one hook call; the shipped settings give the hook 10, and a hook that runs out of
+SPEED_BUDGET = 5.0  # seconds for one hook call; the shipped settings give the hook 10, and a hook that runs out of
 # time lets the tool call through (Claude Code hooks documentation, "timeouts"). A slow guard is an open door.
+# Half of the 10: the slowest shape takes 0.9 s on a laptop and took 3.25 s on a shared Intel Mac of a CI service.
 
 
 def check_bytecode_cache(base, home):
