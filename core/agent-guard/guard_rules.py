@@ -60,7 +60,7 @@ RULES = {
     "AG-SELF-GIT-CONFIG": ("deny", "self-protection", "writes .git/config"),
     "AG-SELF-GIT-GLOBAL-CONFIG": ("ask", "self-protection", "writes the user-level or machine-level git settings (~/.gitconfig, ~/.config/git/config, /etc/gitconfig)"),
     "AG-SELF-JOURNAL": ("deny", "self-protection", "touches the guard's own journal, call counter or compiled-code folder"),
-    "AG-SELF-AGENT-CORE": ("deny", "self-protection", "writes into .agent-core (the installed gates and the guard)"),
+    "AG-SELF-AGENT-CORE": ("deny", "self-protection", "writes into .agent-brakes, the installed gates and the guard (.agent-core in an install made before 1.3.0)"),
     "AG-SELF-PLUGIN": ("deny", "self-protection", "writes into the plugin folder of Claude Code (~/.claude/plugins), where the guard may be installed as a plugin"),
     "AG-SELF-PLUGIN-OFF": ("deny", "self-protection", "turns off or removes the guard's own plugin (claude plugin disable, uninstall, marketplace remove)"),
     "AG-SELF-INSTALLER": ("ask", "self-protection", "runs an installer that approves the gates (the owner should see this)"),

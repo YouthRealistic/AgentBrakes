@@ -150,7 +150,7 @@ def check_install_approval(home, env):
         return
     typed = fresh("approval-typed")
     code, out = run_tty(["bash", installer, typed], HERE, env, "approve")
-    report(code == 0 and "files in .agent-core/insurance" in out and approved(typed) and commit(typed)[0] == 0,
+    report(code == 0 and "files in .agent-brakes/insurance" in out and approved(typed) and commit(typed)[0] == 0,
            "at a terminal, install.sh shows what it approves and the word approve approves it", out)
     other = fresh("approval-other")
     code, out = run_tty(["bash", installer, other], HERE, env, "yes")
@@ -325,16 +325,16 @@ def main():
         report(code == 0, "a documentation-only commit passes", out)
         write("docs/second.md", "More words.\n")
         git("add", "docs/second.md")
-        code, out = run(["bash", os.path.join(repo, ".agent-core/insurance/gates/pre-commit.sh")], repo, env)
+        code, out = run(["bash", os.path.join(repo, ".agent-brakes/insurance/gates/pre-commit.sh")], repo, env)
         report(code == 0 and "nothing to check" in out and "turned off in the settings" in out,
                "steps with nothing to check, and turned-off steps, say so in one line", out)
 
         # 6. Worktree gate self-test.
-        code, out = run(["bash", os.path.join(repo, ".agent-core/insurance/gates/worktree_gate.sh"), "--selftest"], repo, env)
+        code, out = run(["bash", os.path.join(repo, ".agent-brakes/insurance/gates/worktree_gate.sh"), "--selftest"], repo, env)
         report(code == 0 and "✓" in out, "the worktree gate self-test passes", out)
 
         # 7. Trust check: changed gates or commands do not run until approved.
-        gate = os.path.join(repo, ".agent-core/insurance/gates/pre-commit.sh")
+        gate = os.path.join(repo, ".agent-brakes/insurance/gates/pre-commit.sh")
         original = open(gate, newline="").read()
         marker = os.path.join(home, "planted-code-ran")
         with open(gate, "w", newline="") as handle:
@@ -349,21 +349,21 @@ def main():
         # A module planted in the repository root must not run inside the hook's own fingerprint step,
         # and a new file anywhere in the package changes the fingerprint.
         write("hashlib.py", "open(%r, 'w').close()\n" % marker)
-        write(".agent-core/insurance/extra/helper.sh", "touch '%s'\n" % sh_path(marker))
+        write(".agent-brakes/insurance/extra/helper.sh", "touch '%s'\n" % sh_path(marker))
         code, out = try_commit(["src/trust.py"], "feat(app): add trust")
         report(code != 0 and "insurance.trusted" in out and not os.path.exists(marker),
                "a planted module in the repository does not run, and a new package file needs approval", out)
         os.remove(os.path.join(repo, "hashlib.py"))
-        os.remove(os.path.join(repo, ".agent-core/insurance/extra/helper.sh"))
-        os.rmdir(os.path.join(repo, ".agent-core/insurance/extra"))
+        os.remove(os.path.join(repo, ".agent-brakes/insurance/extra/helper.sh"))
+        os.rmdir(os.path.join(repo, ".agent-brakes/insurance/extra"))
         if can_symlink(home):
-            os.symlink(marker, os.path.join(repo, ".agent-core/insurance/checks/linked.py"))
+            os.symlink(marker, os.path.join(repo, ".agent-brakes/insurance/checks/linked.py"))
             code, out = try_commit(["src/trust.py"], "feat(app): add trust")
             report(code != 0 and "symbolic link" in out, "a symbolic link inside the package stops the gates", out)
-            os.remove(os.path.join(repo, ".agent-core/insurance/checks/linked.py"))
+            os.remove(os.path.join(repo, ".agent-brakes/insurance/checks/linked.py"))
         else:
             print("  (skipped: no symlink privilege) a symbolic link inside the package stops the gates")
-        pycache = [r for r, d, f in os.walk(os.path.join(repo, ".agent-core")) if os.path.basename(r) == "__pycache__"]
+        pycache = [r for r, d, f in os.walk(os.path.join(repo, ".agent-brakes")) if os.path.basename(r) == "__pycache__"]
         report(not pycache, "the gates leave no compiled files in the working copy", str(pycache))
 
         # The installer does not approve commands it did not write itself.
@@ -435,7 +435,7 @@ def main():
                    "planted fault: a bash.bat in a repository folder on the PATH (and named by the environment) does not run the step command",
                    out + ("\nthe planted bash.bat RAN" if os.path.exists(trapped) else ""))
             shutil.copy(BASH, os.path.join(trap, "bash.exe"))  # a real bash, but one that lies inside the repository
-            step_script = os.path.join(repo, ".agent-core/insurance/checks/run_command_step.py")
+            step_script = os.path.join(repo, ".agent-brakes/insurance/checks/run_command_step.py")
             write("src/trap2.py", "t = 2\n")
             git("add", "src/trap2.py")
             for label, value in (("a .bat file", os.path.join(trap, "bash.bat")), ("a .cmd file", os.path.join(trap, "bash.cmd")),

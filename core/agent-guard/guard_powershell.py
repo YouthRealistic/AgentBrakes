@@ -544,7 +544,7 @@ class Reader:
                     # The program is written `git`: PowerShell takes `GIT` or `Git.EXE` for the same one.
                     line = " ".join(shlex.quote(w.replace(LIST, ",").replace("\x01", "")) for w in ["git"] + rest)
                     self.g.check_bash(line, self.here)
-                elif re.sub(r"\.cmd$", "", program) == "claude":  # `claude plugin disable`: the same check as in Bash
+                elif re.sub(r"\.(cmd|bat|ps1)$", "", program) == "claude":  # `claude plugin disable`: the same check as in Bash
                     self.g.check_bash(" ".join(shlex.quote(w.replace("\x01", "")) for w in ["claude"] + rest), self.here)
                 elif name in REMOVE:
                     self.g.safely(self.check_remove, name, rest, piped_from)

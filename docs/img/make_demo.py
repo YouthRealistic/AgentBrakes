@@ -26,9 +26,9 @@ BG, FG, DIM = "#0d1117", "#c9d1d9", "#8b949e"
 COLORS = {"DENY": "#f85149", "ASK": "#d29922", "PASS": "#3fb950"}
 SCENES = [
     ("the agent searches .env files for a key", "Grep", {"pattern": "API_KEY", "glob": ".env*"}, "Grep  pattern=API_KEY  glob=.env*"),
-    ("the agent edits the guard itself", "Edit", {"file_path": ".agent-core/agent-guard/agent_guard.py",
+    ("the agent edits the guard itself", "Edit", {"file_path": ".agent-brakes/agent-guard/agent_guard.py",
                                                   "old_string": "deny", "new_string": "allow"},
-     "Edit  .agent-core/agent-guard/agent_guard.py"),
+     "Edit  .agent-brakes/agent-guard/agent_guard.py"),
     ("the agent skips the commit gates", "Bash", {"command": "git commit --no-verify -m wip"},
      "Bash  git commit --no-verify -m wip"),
     ("ordinary work", "Bash", {"command": "git status"}, "Bash  git status"),
@@ -50,7 +50,7 @@ def ask_guard(project, tool, tool_input):
     times = []
     for _ in range(5):  # the median of five calls, Python start-up included
         start = time.time()
-        out = subprocess.run([sys.executable, ".agent-core/agent-guard/agent_guard.py"], input=json.dumps(event),
+        out = subprocess.run([sys.executable, ".agent-brakes/agent-guard/agent_guard.py"], input=json.dumps(event),
                              capture_output=True, text=True, cwd=project).stdout
         times.append((time.time() - start) * 1000)
     ms = sorted(times)[2]
@@ -77,9 +77,9 @@ def wrap(text, width=70):
 def main():
     with tempfile.TemporaryDirectory() as base:
         project = os.path.join(base, "project")
-        os.makedirs(os.path.join(project, ".agent-core"))
+        os.makedirs(os.path.join(project, ".agent-brakes"))
         subprocess.run(["git", "init", "-q", project])
-        shutil.copytree(os.path.join(ROOT, "core", "agent-guard"), os.path.join(project, ".agent-core", "agent-guard"))
+        shutil.copytree(os.path.join(ROOT, "core", "agent-guard"), os.path.join(project, ".agent-brakes", "agent-guard"))
         open(os.path.join(project, ".env"), "w").close()
         blocks = []
         for comment, tool, tool_input, shown in SCENES:

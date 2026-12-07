@@ -25,12 +25,16 @@ CACHE_NAME = "agent-guard.pycache"  # inside the git folder; the name starts lik
 
 
 def project_above():
-    """The project the guard works for: what Claude Code names, or the folder above `.agent-core`."""
+    """The project the guard works for: what Claude Code names, or the folder above `.agent-brakes`
+    (`.agent-core` in an install made before 1.3.0)."""
     named = os.environ.get("CLAUDE_PROJECT_DIR")
     if named:
         return named
     parts = HERE.split(os.sep)
-    return os.sep.join(parts[:parts.index(".agent-core")]) if ".agent-core" in parts else ""
+    for folder in (".agent-brakes", ".agent-core"):
+        if folder in parts:
+            return os.sep.join(parts[:parts.index(folder)])
+    return ""
 
 
 def cache_is_ours(cache):

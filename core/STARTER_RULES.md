@@ -12,7 +12,7 @@ packages of this repository (`core/insurance` and `core/agent-guard`); the rest 
 2. **Say "done" only when the source of truth says so.** Not a timer, not a finished background command, not a
    success status. Read the state of the thing itself.
 3. **A check counts only after it failed on a planted fault.** Break the thing the way the real bug does, see
-   the check go red, then restore it. (Run `python3 .agent-core/insurance/selftest.py` to watch this happen.)
+   the check go red, then restore it. (Run `python3 .agent-brakes/insurance/selftest.py` to watch this happen.)
 4. **Commit by paths.** `git add <paths>`, then `git commit -m "..." -- <paths>`. Never a bare commit after a
    refused one: look at what is staged first.
 5. **Do not put a check behind a pipe.** `check | tail` hides the exit code of `check`. Redirect the output to a

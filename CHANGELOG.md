@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 (not released yet)
+
+- The installed folder is called `.agent-brakes/`, like the product. It used to be `.agent-core/`, an older name of this
+  project. An install made before this version keeps working where it is: the commit hook, the gates, the guard and
+  the installers know both names, both folders are protected from the agent the same way (the rule keeps its
+  identifier, `AG-SELF-AGENT-CORE`), and a second run of the installer refreshes the old folder and does not make a
+  new one. To move an old install, run the installer with `--uninstall` and install again. The names inside `.git`
+  and the variable `AGENT_CORE_PYTHON` are unchanged.
+- The agent may not turn the guard's own plugin off (new rule `AG-SELF-PLUGIN-OFF`, refused): `claude plugin disable`,
+  `uninstall` and `remove` of the plugin, `disable --all`, `disable` with no plugin named, a plugin named by a
+  variable or a pattern, and `claude plugin marketplace remove` of its marketplace, in Bash and in PowerShell, also
+  when Claude Code is started through `npx` or `node`. Another plugin turned off, and `enable`, `install`, `list`,
+  pass. Until now the README said that an agent could do this.
+- Bench: 944 samples (558 to stop, 386 to pass).
+
 ## 1.2.2
 
 - A folder inside a protected folder is a part of it. `rm -r docs/img`, `Remove-Item -Recurse docs\img`, `rd /s` and

@@ -9,7 +9,7 @@
         "(^|/)\\.env\\.example$",
         "(^|/)README\\.md$",
         "^\\.gitleaksignore$",
-        "^\\.agent-core/agent-guard/selftest\\.py$"
+        "^\\.agent-(brakes|core)/agent-guard/selftest\\.py$"
       ],
       "extra_patterns": [],
       "disabled_rules": [],
@@ -31,7 +31,7 @@
         "(^|/)(tests?|__tests__|vendor|node_modules)/",
         "\\.(test|spec)\\.[a-z]+$",
         "\\.min\\.js$",
-        "^\\.agent-core/"
+        "^\\.agent-(brakes|core)/"
       ]
     },
     "commit_message": {

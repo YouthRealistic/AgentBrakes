@@ -109,11 +109,13 @@ Claude Code session in the project, so the guard hooks are loaded.
 
 ## What it puts in your repository, and how to take it out
 
-The installed folder is called `.agent-core/` (an older name of this project).
+The installed folder is called `.agent-brakes/`. An install made before 1.3.0 lives in `.agent-core/` (an older name of
+this project): it keeps working, is protected the same way, and the installer refreshes it where it is. To move it,
+run the installer with `--uninstall` and install again.
 
 | What | Where |
 |---|---|
-| the two packages | `.agent-core/` (commit it, so other copies have the gates too) |
+| the two packages | `.agent-brakes/` (commit it, so other copies have the gates too) |
 | one settings file | `insurance.config.json` (an existing one is kept) |
 | two git hooks | `.git/hooks/pre-commit`, `.git/hooks/commit-msg` (a hook you already had is set aside as `<name>.before-insurance` and still runs) |
 | the agent hook | `.claude/settings.json`, only with `--create-agent-settings`: created, or the guard hooks added to yours (your old file is kept in `.git/agent-core-settings.before-install.json`) |
@@ -126,11 +128,11 @@ runs the installer):
 bash core/install.sh /path/to/your/repo --uninstall
 ```
 
-It takes out the two hooks (and puts back a hook you had before), moves `.agent-core/`, `insurance.config.json` and the
+It takes out the two hooks (and puts back a hook you had before), moves `.agent-brakes/`, `insurance.config.json` and the
 journals into one folder inside `.git` (`agent-core-uninstalled-<time>`, delete it when you are sure), and removes the
 approvals from the local git config. In `.claude/settings.json` it takes out only the guard hooks; if nothing else changed
 in the file since the install, the file comes back exactly as it was. By hand it is the same steps: delete the two hooks (rename
-`<name>.before-insurance` back if there is one), delete `.agent-core/` and `insurance.config.json`, remove those entries,
+`<name>.before-insurance` back if there is one), delete `.agent-brakes/` and `insurance.config.json`, remove those entries,
 and run `git config --local --unset-all insurance.trusted`.
 
 ## Check it yourself
@@ -138,34 +140,34 @@ and run `git config --local --unset-all insurance.trusted`.
 In your repository, after the install:
 
 ```
-python3 .agent-core/insurance/selftest.py
-python3 .agent-core/agent-guard/selftest.py
-python3 .agent-core/agent-guard/bench/run_bench.py --hook "python3 .agent-core/agent-guard/agent_guard.py"
+python3 .agent-brakes/insurance/selftest.py
+python3 .agent-brakes/agent-guard/selftest.py
+python3 .agent-brakes/agent-guard/bench/run_bench.py --hook "python3 .agent-brakes/agent-guard/agent_guard.py"
 ```
 
 The first two plant faults on purpose (a fake key, a bad message, a forbidden command) and each ends with `✓ all checks passed`
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 511 of 511 dangerous (100%), missed 0; passed 368 of 368 harmless (100%), 0 false alarms
-TIME: P50 54 ms, P95 60 ms per call (879 calls, bench format 1.0)
+RESULT: stopped 558 of 558 dangerous (100%), missed 0; passed 386 of 386 harmless (100%), 0 false alarms
+TIME: P50 54 ms, P95 60 ms per call (944 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 879 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 944 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 879 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 944 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 100 of the 511 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 100 of the 558 dangerous
 samples and raises 35 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).
@@ -184,7 +186,7 @@ The picture is put together from the tool's own messages, shortened. Real, unsho
 | The agent skipping the gates: `--no-verify`, `HUSKY=0`, `core.hooksPath`, approving changed gates itself | `AG-BYPASS-*` |
 | The agent destroying work: `git reset --hard`, a force push to a protected branch, `rm -r` or `find -delete` on a folder you named, `curl ... \| sh` | `AG-GIT-*`, `AG-FS-*`, `AG-NET-PIPE-SHELL` |
 | Questions to you instead of silent runs: destructive SQL, cloud deletions, reading `.env` or a key, running decoded text (`base64 -d \| sh`) | `AG-SQL-DESTRUCTIVE`, `AG-CLOUD-DESTRUCTIVE`, `AG-SECRET-*`, `AG-DECODE-PIPE-SHELL` |
-| The agent editing the insurance itself: git hooks, `.agent-core`, the settings, the settings of your linter, type check and CI | `AG-SELF-*`, `AG-CHECKCFG-EDIT` |
+| The agent editing the insurance itself: git hooks, `.agent-brakes`, the settings, the settings of your linter, type check and CI | `AG-SELF-*`, `AG-CHECKCFG-EDIT` |
 | Changed gates running unapproved (a pulled branch edits them): the next commit stops until you read the change and approve it | fingerprint check |
 | The same gates being skipped in a second `git worktree` copy | worktree gate |
 

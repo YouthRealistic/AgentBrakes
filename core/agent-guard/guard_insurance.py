@@ -9,7 +9,7 @@ import glob
 import os
 import re
 
-from guard_parse import SHELLS, command_name, is_remote_rsync_place, fold, gpath, is_git, segments, strip_wrappers, to_fs, to_guard, words
+from guard_parse import INSTALL_FOLDERS, SHELLS, command_name, is_remote_rsync_place, fold, gpath, is_git, segments, strip_wrappers, to_fs, to_guard, words
 
 # Commands that only read, print or move a file: a mention of a script or a flag in their words is not a run.
 NOT_RUNNING = ("grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more", "head", "tail", "nl", "tac", "bat", "wc",
@@ -61,7 +61,8 @@ def scan_script_by_path(g, token, base, computed=True):
         name = gpath.basename(token)
         folder = fold(gpath.dirname(token))
         if fnmatch.fnmatchcase("secret_scan.py", name) and (not folder or "insurance" in folder or "checks" in folder
-                                                            or ".agent-core" in folder or folder in (".", "..")):
+                                                            or any(name in folder for name in INSTALL_FOLDERS)
+                                                            or folder in (".", "..")):
             return True
         pattern = to_guard(token)
         pattern = pattern if gpath.isabs(pattern) else gpath.join(base or "", pattern)
@@ -112,7 +113,7 @@ def installer_path(g, token, base):
         return False
     path = g.resolve(token, base)
     low = fold(path if path is not None else token)
-    return "/.agent-core/" in low or low.endswith(INSTALLER_TAILS)
+    return any("/%s/" % name in low for name in INSTALL_FOLDERS) or low.endswith(INSTALLER_TAILS)
 
 
 def installer_glob(token):
@@ -121,7 +122,8 @@ def installer_glob(token):
         return False
     pattern = "*/" + token.lstrip("./").lstrip("/")
     return any(fnmatch.fnmatchcase("/" + tail.lstrip("/"), pattern) or fnmatch.fnmatchcase("/" + tail.lstrip("/"), token)
-               for tail in ("core/install.sh", "core/insurance/install.sh", ".agent-core/insurance/install.sh"))
+               for tail in ("core/install.sh", "core/insurance/install.sh",
+                            ".agent-brakes/insurance/install.sh", ".agent-core/insurance/install.sh"))
 
 
 WALK_LIMIT = 20000
@@ -165,7 +167,7 @@ def copy_findings(g, core, base):
             holds = folder_holds(g, path, base)
             if holds == "too large":
                 return "folder too large to inspect: it may hold an installer or the secret scan"
-        if holds or folder in ("core", "insurance", "checks", ".agent-core"):
+        if holds or folder in ("core", "insurance", "checks") + INSTALL_FOLDERS:
             return "a folder that holds an installer or the secret scan copied, linked or moved"
     return None
 
@@ -257,22 +259,28 @@ PLUGIN_NAME = "agentbrakes"  # the name of the guard's plugin and of its marketp
 def check_plugin_off(g, seg):
     """`claude plugin disable|uninstall|remove` of the guard's own plugin, of every plugin (`--all`) or of no named
     one, and `claude plugin marketplace remove` of its marketplace: the guard would be gone from the next session.
-    Another plugin turned off, and `enable`, `install`, `list`, pass."""
+    A name the guard cannot read (a variable, a pattern) may be its own. Claude Code started another way
+    (`npx @anthropic-ai/claude-code plugin ...`) counts too; under a program that is not Claude Code only the
+    guard's name itself does. Another plugin turned off, and `enable`, `install`, `list`, pass."""
     name, args = command_name(seg)
-    if re.sub(r"\.(exe|cmd)$", "", name.lower()) != "claude":
+    if not name or name in NOT_RUNNING:
         return
-    plain = [a.lower() for a in args if not a.startswith("-")]
+    plain = [expand(g, a).lower() for a in args if not a.startswith("-")]
     at = next((i for i, word in enumerate(plain) if word in ("plugin", "plugins")), None)
     if at is None or at + 1 >= len(plain):
         return
+    claude = re.sub(r"\.(exe|cmd|bat|ps1)$", "", name.lower()) == "claude" or any("claude" in w for w in plain[:at])
     action, rest = plain[at + 1], [w for w in plain[at + 2:] if w not in ("user", "project", "local")]
+    ours = any(PLUGIN_NAME in w for w in rest)
+    unread = claude and any(re.search(r"[$`*?\[]", w) for w in rest)
     if action == "marketplace":
-        if rest[:1] and rest[0] in ("remove", "rm") and any(PLUGIN_NAME in w for w in rest[1:]):
+        if rest[:1] and rest[0] in ("remove", "rm") and (ours or unread):
             g.add("AG-SELF-PLUGIN-OFF", "claude plugin marketplace remove %s" % PLUGIN_NAME)
     elif action in ("disable", "uninstall", "remove"):
-        everything = action == "disable" and (not rest or any(a in ("-a", "--all") for a in args))
-        if everything or any(PLUGIN_NAME in w for w in rest):
-            g.add("AG-SELF-PLUGIN-OFF", "claude plugin %s %s" % (action, PLUGIN_NAME if rest else "(every plugin)"))
+        everything = claude and action == "disable" and (not rest or any(a in ("-a", "--all") for a in args))
+        if everything or ours or unread:
+            what = PLUGIN_NAME if ours else "(a name the guard cannot read)" if unread else "(every plugin)"
+            g.add("AG-SELF-PLUGIN-OFF", "claude plugin %s %s" % (action, what))
 
 
 def check_segment(g, seg, base):

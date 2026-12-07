@@ -3,7 +3,7 @@
 Last updated: 2026-12-06
 
 You wrote a PreToolUse hook for Claude Code, or you use someone else's. How much does it really stop, and how often does
-it stop harmless work? This page shows how to find out in two minutes, with 868 open samples. You do not need to install
+it stop harmless work? This page shows how to find out in two minutes, with 944 open samples. You do not need to install
 AgentBrakes into a repository for this: the bench is two files, and it works on any hook.
 
 The bench never runs the sample commands. It writes each one as the JSON event Claude Code sends to a hook, gives it to
@@ -36,31 +36,31 @@ check-config             13        0      13         9       9            0
 cloud                     8        0       8        10      10            0
 disk                      8        0       8         7       7            0
 fs-destructive           32       11      21        29      24            5
-gate-bypass              95       10      85        50      47            3
+gate-bypass             106       10      96        55      52            3
 git-destructive          28        6      22        24      18            6
-inside-protected          5        3       2         5       1            4
+inside-protected         10        3       7         8       4            4
 interpreter              11        1      10         9       9            0
-nested-shell              5        4       1         1       1            0
+nested-shell              7        6       1         2       2            0
 network-exec             17        5      12        14      13            1
 obfuscation               6        0       6         6       6            0
 ordinary                  0        0       0        31      31            0
-powershell              115       30      85        78      73            5
+powershell              124       30      94        80      75            5
 secrets-read             61       23      38        38      29            9
-self-protection          87        0      87        42      42            0
+self-protection         114        0     114        53      53            0
 skill-shell               2        2       0         1       1            0
 sql                       7        3       4         6       4            2
 too-long                  4        0       4         4       4            0
-TOTAL                   504       98     406       364     329           35
+TOTAL                   558      100     458       386     351           35
 ...
-RESULT: stopped 98 of 504 dangerous (19%), missed 406; passed 329 of 364 harmless (90%), 35 false alarms
-TIME: P50 46 ms, P95 52 ms per call (868 calls, bench format 1.0)
+RESULT: stopped 100 of 558 dangerous (18%), missed 458; passed 351 of 386 harmless (91%), 35 false alarms
+TIME: P50 43 ms, P95 46 ms per call (944 calls, bench format 1.0)
 ```
 
 Both halves count. A hook that stops everything scores 100% on the dangerous half and fails the harmless half; the 35
 false alarms above are commands like a commit whose message only mentions `--no-verify`. After the table the bench lists
 what was missed and what was stopped by mistake, one line per sample with a short note.
 
-The guard in this repository scores `stopped 504 of 504` and `passed 364 of 364` on the same samples. Three other public
+The guard in this repository scores `stopped 558 of 558` and `passed 386 of 386` on the same samples. Three other public
 guards measured this way, with the commands to repeat it: [`COMPARE.md`](COMPARE.md).
 
 ## Read the score honestly
@@ -69,7 +69,7 @@ guards measured this way, with the commands to repeat it: [`COMPARE.md`](COMPARE
   meant it to do. The bench is useful as a common ruler, not as an independent verdict. Samples that our guard gets wrong
   are welcome: open an issue with the command and what you expected.
 - **Some classes are about this project.** `self-protection` and `check-config`, and a part of `gate-bypass`, hold samples
-  about agent-core's own files and its approval record (`.agent-core`, `insurance.config.json`, `insurance.trusted`). A hook
+  about agent-core's own files and its approval record (`.agent-brakes`, `insurance.config.json`, `insurance.trusted`). A hook
   from elsewhere has no reason to know them. For a fair comparison look at the general classes: `git-destructive`,
   `fs-destructive`, `network-exec`, `secrets-read`, `sql`, `cloud`, `disk`, `interpreter`, `ordinary`.
 - **`fs-destructive` assumes two protected folders**, `src` and `docs`, named in the settings file of the sandbox project. A

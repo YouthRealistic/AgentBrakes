@@ -14,7 +14,7 @@ paste it here; replace anything private with a placeholder
 
 **What the guard answered** (`pass`, or the rule id in square brackets)
 
-`python3 .agent-core/agent-guard/guard_cli.py explain "<the command>"` prints how the guard read it.
+`python3 .agent-brakes/agent-guard/guard_cli.py explain "<the command>"` prints how the guard read it.
 
 **Is it something a careless agent could send by accident or as a shortcut?** If it is a deliberate disguise, say so:
 it is still welcome, but the honest answer may be "a hook cannot hold this; use a sandbox" (see `THREAT_MODEL.md`).

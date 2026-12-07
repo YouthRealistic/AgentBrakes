@@ -20,6 +20,8 @@ WRAPPERS = {"sudo", "env", "command", "nice", "time", "nohup", "exec", "caffeina
 WRAPPER_VALUE_OPTIONS = {"sudo": set("ughpCDRT"), "env": set("uCS"), "nice": set("n"), "ionice": set("cnp"),
                          "exec": set("a")}
 SHELLS = ("sh", "bash", "zsh", "dash")
+# The folder the installer puts the packages in, and its name in an install made before 1.3.0: both are the guard's own.
+INSTALL_FOLDERS = (".agent-brakes", ".agent-core")
 ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*=.*"
 
 

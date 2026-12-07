@@ -27,10 +27,10 @@ red".
 | 2 | `python3 --version` | a line starting `Python 3`. If Windows opens a store window, prints only the word `Python` or says not found, try `python --version`: the installer from python.org gives `python`, not `python3`. That is fine: the installer and the gates find it themselves. In commands 5, 6 and 8 type `python` in place of `python3` (command 4 prints the right word in its last lines) |
 | 3 | `mkdir /c/trial && cd /c/trial && git init && git config user.name "trial" && git config user.email "trial@example.com"` | `Initialized empty Git repository` (the trial name is for this folder only; without one, git on a fresh machine refuses command 7 with `Please tell me who you are` before the gates run) |
 | 4 | `bash /c/agentbrakes/core/install.sh /c/trial --create-agent-settings`; when it asks, type `approve` and press Enter | a line `✓ approved (fingerprint …)`, the last lines start with `What to do next:`, and no line starts with a red cross. If it never asks and ends with `installed, NOT approved yet`, write that down: Git Bash was not seen as a terminal |
-| 5 | `python3 .agent-core/insurance/selftest.py \| tail -1` | `✓ all checks passed` |
-| 6 | `python3 .agent-core/agent-guard/selftest.py \| tail -1` | `✓ all checks passed` |
-| 7 | `echo 'aws_key = AKIAABCDEFGHIJKLMNOP' > config.txt && git add config.txt && git commit -m "feat(app): add config"` | a line starting `✗ [secret_scan]` and the rule name `SEC-AWS-ACCESS-KEY`; the commit is refused. (If command 4 ended with `NOT approved yet`, the commit is refused earlier, with `the gates or the settings file changed`: approve as that message says and repeat) |
-| 8 | `printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"},"cwd":"."}' \| CLAUDE_PROJECT_DIR="$PWD" python3 .agent-core/agent-guard/agent_guard.py` | a line containing `"permissionDecision": "deny"` and `AG-BYPASS-NOVERIFY` |
+| 5 | `python3 .agent-brakes/insurance/selftest.py \| tail -1` | `✓ all checks passed` |
+| 6 | `python3 .agent-brakes/agent-guard/selftest.py \| tail -1` | `✓ all checks passed` |
+| 7 | `echo 'aws_key = AKIAABCDEFGHIJKLMNOP' > config.txt && git add config.txt && git commit -m "feat(app): add config"` | a line starting `✗ [secret_scan]` and the rule name `SEC-AWS-ACCESS-KEY`; the commit is refused. (If command 4 ended with `NOT approved yet`, the commit is refused earlier, with `the gates or the settings file changed`: approve as that message says and repeat) | <!-- insurance:allow-secret: a sample value for the trial -->
+| 8 | `printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"},"cwd":"."}' \| CLAUDE_PROJECT_DIR="$PWD" python3 .agent-brakes/agent-guard/agent_guard.py` | a line containing `"permissionDecision": "deny"` and `AG-BYPASS-NOVERIFY` |
 
 If check marks and crosses show as strange symbols, the terminal is not set to UTF-8; note that in your report (it is a known
 limitation, not a failure of the checks).
@@ -49,4 +49,4 @@ Do not send passwords, keys or the contents of your own projects. The sample key
 
 A pass on commands 1 to 8 means the commit gates and the guard hook's decisions work in Git Bash on your machine. It does not
 say anything about a live Claude Code session on Windows: for that you would also run Claude Code in the repository and watch
-whether the guard hook is called (`python3 .agent-core/agent-guard/guard_cli.py doctor`).
+whether the guard hook is called (`python3 .agent-brakes/agent-guard/guard_cli.py doctor`).

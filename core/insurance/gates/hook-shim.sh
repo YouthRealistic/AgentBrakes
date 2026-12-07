@@ -16,10 +16,17 @@ TOP="$(git rev-parse --show-toplevel 2>/dev/null)" || TOP=""
 COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || COMMON=""
 MAIN="$(dirname "$COMMON")"
 PACKAGE=""
-if [ -n "$TOP" ] && [ -d "$TOP/.agent-core/insurance/gates" ]; then
-  PACKAGE="$TOP/.agent-core/insurance"
-elif [ -d "$MAIN/.agent-core/insurance/gates" ]; then
-  PACKAGE="$MAIN/.agent-core/insurance"
+# The installed folder is `.agent-brakes`; an install made before 1.3.0 lives in `.agent-core` and keeps working.
+package_in() {
+  local folder
+  for folder in .agent-brakes .agent-core; do
+    if [ -d "$1/$folder/insurance/gates" ]; then printf '%s' "$1/$folder/insurance"; return 0; fi
+  done
+  return 1
+}
+if [ -n "$TOP" ] && PACKAGE="$(package_in "$TOP")"; then
+  :
+elif PACKAGE="$(package_in "$MAIN")"; then
   [ "$MODE" = "--fingerprint" ] || echo "· [worktree_gate] the working copy $TOP has no gates package: using the main copy's gates" >&2
 else
   echo "✗ [insurance] the hook is installed but there is no gates package in this copy or in the main one." >&2
@@ -109,7 +116,7 @@ fi
 if ! git config --local --get-all insurance.trusted 2>/dev/null | grep -qxF "$FINGERPRINT"; then
   echo "✗ [insurance] the gates or the settings file changed since you last approved them." >&2
   echo "  They run on your machine at every commit, so look at what changed before you approve:" >&2
-  echo "    git log -p -- .agent-core/insurance insurance.config.json" >&2
+  echo "    git log -p -- $(basename "$(dirname "$PACKAGE")")/insurance insurance.config.json" >&2
   echo "  If the change is yours or you trust it, approve it once:" >&2
   echo "    git config --local --add insurance.trusted $FINGERPRINT" >&2
   exit 1

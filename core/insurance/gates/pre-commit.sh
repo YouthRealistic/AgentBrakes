@@ -13,7 +13,7 @@ quiet_wrap "commit gates" "$0" "$@"
 step worktree_gate bash "$PKG/gates/worktree_gate.sh" --own "$0"
 
 # The gates themselves are being edited: run the worktree self-test (about two seconds).
-if [ -z "${INSURANCE_SELFTEST_RUNNING-}" ] && git diff --cached --no-renames --name-only | grep -qE '^\.agent-core/insurance/gates/'; then
+if [ -z "${INSURANCE_SELFTEST_RUNNING-}" ] && git diff --cached --no-renames --name-only | grep -qE '^\.agent-(brakes|core)/insurance/gates/'; then
   step worktree_selftest bash "$PKG/gates/worktree_gate.sh" --selftest
 fi
 

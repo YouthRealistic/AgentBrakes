@@ -29,12 +29,12 @@ and the agent guard (see the main README).
 bash install.sh /path/to/your/repository
 ```
 
-It copies the package to `.agent-core/insurance`, creates `insurance.config.json` in the repository root (only if
+It copies the package to `.agent-brakes/insurance`, creates `insurance.config.json` in the repository root (only if
 it does not exist yet), installs `.git/hooks/pre-commit` and `.git/hooks/commit-msg`, and prints what to set up
 next. Running it again is safe. A hook that was there before is set aside as `<name>.before-insurance` and still
-runs after the gates. Commit `.agent-core` and the settings file so every copy of the repository has them.
+runs after the gates. Commit `.agent-brakes` and the settings file so every copy of the repository has them.
 
-Then check that it really works: `python3 .agent-core/insurance/selftest.py`. The self-test builds an empty
+Then check that it really works: `python3 .agent-brakes/insurance/selftest.py`. The self-test builds an empty
 temporary repository, installs the package and plants faults (a fake key in a file, a fake key in a message, a
 bad message, an oversized file, a lockfile step without a lockfile). It also runs `secret_selftest.py`: 61 planted fakes (one for each of the 60 rules, and one in a lock file), and 39 look-alikes (placeholders, uuids, hashes, lock files, base64 pictures,
 ordinary code) that must pass, plus the baseline and history commands. A 5000-line file is scanned in about 0.1 second. Every plant must stop the commit; the script
@@ -44,7 +44,7 @@ prints a check mark or a cross per line and exits with 1 on any cross.
 
 One file in the repository root. The format is JSON because Python and Node both read it with no extra package;
 the price is that JSON allows no comments, so the explanation of every key lives here. Anything you leave out
-falls back to the defaults in `.agent-core/insurance/insurance.config.json`.
+falls back to the defaults in `.agent-brakes/insurance/insurance.config.json`.
 
 | Key (under `steps`) | Meaning |
 |---|---|
@@ -107,7 +107,7 @@ shapes are still looked for in those.
 **What a stop shows:** the file, the line, the rule identifier, how to fix it (take it out, read it from the environment, mark a fake),
 and the reminder that a key that was ever in a file counts as exposed and must be replaced at the service. The value is never printed.
 
-**History:** `python3 .agent-core/insurance/checks/secret_scan.py --history` reads `git log -p` for every commit and every message.
+**History:** `python3 .agent-brakes/insurance/checks/secret_scan.py --history` reads `git log -p` for every commit and every message.
 It prints the oldest commit that holds each finding, the file, the line and the rule identifier, and the length of the value (with its
 first four characters only when the value has 16 or more characters). Exit code 1 means findings.
 

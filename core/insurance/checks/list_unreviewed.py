@@ -32,7 +32,7 @@ def merge(base, over):
 def main(argv):
     src, dest, config = argv[1:4]
     for extra in sorted(listing(dest) - listing(src)):
-        print("file not from this installer: .agent-core/insurance/%s" % extra)
+        print("file not from this installer: %s/insurance/%s" % (os.path.basename(os.path.dirname(os.path.abspath(dest))), extra))
     try:
         steps = json.load(open(config, encoding="utf-8")).get("steps", {})
     except Exception:

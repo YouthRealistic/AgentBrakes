@@ -19,8 +19,8 @@ the command
 **Self-tests:** the last line of each
 
 ```
-python3 .agent-core/insurance/selftest.py
-python3 .agent-core/agent-guard/selftest.py
+python3 .agent-brakes/insurance/selftest.py
+python3 .agent-brakes/agent-guard/selftest.py
 ```
 
 Do not paste real keys, tokens, names or paths you would not show a stranger.

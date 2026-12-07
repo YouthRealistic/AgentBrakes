@@ -29,7 +29,7 @@ import guard_core  # noqa: E402
 import guard_log  # noqa: E402
 import guard_rules  # noqa: E402
 from guard_files import FILE_TOOLS  # noqa: E402
-from guard_parse import to_fs  # noqa: E402
+from guard_parse import INSTALL_FOLDERS, to_fs  # noqa: E402
 
 REQUIRED_FILES = ("agent_guard.py", "guard_core.py", "guard_parse.py", "guard_rules.py", "guard_checks.py",
                   "guard_files.py", "guard_log.py", "guard_insurance.py")
@@ -229,8 +229,8 @@ def doctor(args):
     # the files
     target = hook_path(command, project) if command else None
     if target is None:
-        installed = os.path.join(project, ".agent-core", "agent-guard", "agent_guard.py")
-        target = installed if os.path.isfile(installed) else os.path.join(HERE, "agent_guard.py")
+        installed = [os.path.join(project, folder, "agent-guard", "agent_guard.py") for folder in INSTALL_FOLDERS]
+        target = next((path for path in installed if os.path.isfile(path)), os.path.join(HERE, "agent_guard.py"))
     folder = os.path.dirname(target)
     lacking = [f for f in REQUIRED_FILES if not os.path.isfile(os.path.join(folder, f))]
     add("ok" if not lacking else "FAIL", "the hook files are in place (%s)" % folder if not lacking

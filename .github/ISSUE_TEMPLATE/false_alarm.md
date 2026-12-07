@@ -18,6 +18,6 @@ paste it here; replace anything private with a placeholder
 
 **Where:** operating system, shell, Python version (`python3 --version`), Claude Code version.
 
-`python3 .agent-core/agent-guard/guard_cli.py explain "<the command>"` shows how the guard read the command; its output helps.
+`python3 .agent-brakes/agent-guard/guard_cli.py explain "<the command>"` shows how the guard read the command; its output helps.
 
 Do not paste real keys, tokens, names or paths you would not show a stranger.

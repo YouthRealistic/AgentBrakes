@@ -50,17 +50,17 @@ bash core/install.sh /path/to/myproject
 Replace `/path/to/myproject` with the path of your repository. You will see:
 
 ```
-✓ package: /path/to/myproject/.agent-core/insurance
+✓ package: /path/to/myproject/.agent-brakes/insurance
 ✓ settings created: /path/to/myproject/insurance.config.json
 ✓ hook: /path/to/myproject/.git/hooks/pre-commit
 ✓ hook: /path/to/myproject/.git/hooks/commit-msg
 
-This installer put 21 files in .agent-core/insurance. The settings file has no commands to run.
+This installer put 21 files in .agent-brakes/insurance. The settings file has no commands to run.
 They run on your machine at every commit, so approving means you trust them.
 Type the word approve to approve it (anything else leaves it unapproved): approve
 ✓ approved (fingerprint 7f35fb01e8bc…)
 ...
-✓ package: /path/to/myproject/.agent-core/agent-guard
+✓ package: /path/to/myproject/.agent-brakes/agent-guard
 
 Agent settings not written. Save this as /path/to/myproject/.claude/settings.json ...
 ```
@@ -74,7 +74,7 @@ and a long fingerprint): copy that line into your own terminal and run it. The n
 purpose. A terminal guards against an accident, not against a determined script; the real protection is the agent guard
 and that the approval is stored outside the working copy.
 
-What happened: the installer copied the two packages into `.agent-core/` inside your repository, wrote one
+What happened: the installer copied the two packages into `.agent-brakes/` inside your repository, wrote one
 settings file (`insurance.config.json`) and installed two git hooks. It changed nothing else. Running it again
 is safe.
 
@@ -82,8 +82,8 @@ is safe.
 
 ```
 cd /path/to/myproject
-python3 .agent-core/insurance/selftest.py
-python3 .agent-core/agent-guard/selftest.py
+python3 .agent-brakes/insurance/selftest.py
+python3 .agent-brakes/agent-guard/selftest.py
 ```
 
 Each prints a check mark per line and ends with:
@@ -99,7 +99,7 @@ stop. If any line shows a cross, the exit code is 1 and the line says what faile
 ## Step 4. Commit the installed files (1 minute)
 
 ```
-git add .agent-core insurance.config.json
+git add .agent-brakes insurance.config.json
 git commit -m "chore(setup): add AgentBrakes"
 ```
 
@@ -115,7 +115,7 @@ The gates run on this commit too. You will see lines like these (shortened):
 **A fake key.** Put something that looks like an AWS access key into a file and try to commit it:
 
 ```
-echo 'aws_key = AKIAABCDEFGHIJKLMNOP' > config.txt
+echo 'aws_key = AKIAABCDEFGHIJKLMNOP' > config.txt   # insurance:allow-secret (a sample; the mark lets this page be committed, your config.txt has none)
 git add config.txt
 git commit -m "feat(app): add config"
 ```
@@ -177,6 +177,9 @@ never delete in the same command:
 bash core/install.sh /path/to/myproject --create-agent-settings --protect src,docs
 ```
 
+(If the agent starts another Python than your terminal does, add `--python /full/path/to/python3`: the hook then
+names that interpreter. A full path fits one machine only.)
+
 If `.claude/settings.json` does not exist, it is created. If it exists, the guard hooks are added and everything else in
 it stays; the old file is kept in `.git/agent-core-settings.before-install.json`, and `--uninstall` puts it back. A file
 that is not plain JSON is left alone and the lines are printed to merge by hand. This is what gets added (fitted to your
@@ -189,7 +192,7 @@ Claude Code: below version 2.1.332 the `PreSkillShellCommand` block is left out,
       {
         "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep",
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-brakes/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
         ]
       }
     ],
@@ -197,7 +200,7 @@ Claude Code: below version 2.1.332 the `PreSkillShellCommand` block is left out,
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-brakes/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
         ]
       }
     ]
@@ -213,7 +216,7 @@ You can see the hook decide without opening Claude Code. Feed it the same JSON t
 
 ```
 printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"},"cwd":"."}' \
-  | CLAUDE_PROJECT_DIR="$PWD" python3 .agent-core/agent-guard/agent_guard.py
+  | CLAUDE_PROJECT_DIR="$PWD" python3 .agent-brakes/agent-guard/agent_guard.py
 ```
 
 ```
@@ -228,7 +231,7 @@ again with `--protect`; if you edit the file by hand instead, the next commit st
 approves your edit (see "When a gate asks you to approve a change" below).
 
 Restart Claude Code in the repository so it reads the new settings. Then run
-`python3 .agent-core/agent-guard/guard_cli.py doctor`: it checks that the hook is registered with the right matcher,
+`python3 .agent-brakes/agent-guard/guard_cli.py doctor`: it checks that the hook is registered with the right matcher,
 that its files are all there, and (once the agent has run a command) that the hook has really been called. Runs you made by hand with the JSON
 above count as calls too; only a run inside Claude Code proves that the settings file is being read.
 
@@ -242,7 +245,7 @@ from the changed files. Here is what it looks like after one gate file was edite
 ```
 ✗ [insurance] the gates or the settings file changed since you last approved them.
   They run on your machine at every commit, so look at what changed before you approve:
-    git log -p -- .agent-core/insurance insurance.config.json
+    git log -p -- .agent-brakes/insurance insurance.config.json
   If the change is yours or you trust it, approve it once:
     git config --local --add insurance.trusted <fingerprint>
 ```

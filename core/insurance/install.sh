@@ -4,7 +4,7 @@
 #   bash install.sh /path/to/repository [--approve]
 #
 # What it does:
-#   1. copies the package to `.agent-core/insurance` in the repository (over an old copy, deleting nothing);
+#   1. copies the package to `.agent-brakes/insurance` in the repository (over an old copy, deleting nothing);
 #   2. creates `insurance.config.json` in the repository root if it does not exist (an existing one is kept);
 #   3. installs the hooks `.git/hooks/pre-commit` and `.git/hooks/commit-msg`; a foreign hook is not lost:
 #      it is set aside as `<name>.before-insurance` and runs after the package gates;
@@ -44,7 +44,12 @@ COMMON="$(git -C "$TARGET" rev-parse --path-format=absolute --git-common-dir)"
 . "$SRC/gates/python.sh"
 pick_python || { echo "✗ Python 3 is required: none of python3, python, py -3 starts" >&2; exit 2; }
 
-DEST="$TARGET/.agent-core/insurance"
+# The installed folder. An install made before 1.3.0 lives in `.agent-core`: it is refreshed where it is and keeps working.
+FOLDER=.agent-brakes
+if [ -d "$TARGET/.agent-core" ] && [ ! -d "$TARGET/.agent-brakes" ]; then
+  FOLDER=.agent-core
+fi
+DEST="$TARGET/$FOLDER/insurance"
 if [ "$SRC" -ef "$DEST" ]; then
   echo "· the package is already in $DEST: nothing to copy"
 else
@@ -87,8 +92,8 @@ if [ -n "$CUSTOM_DIR" ]; then
   HOOKS_OK=0
   echo "⚠ this repository sets a custom hooks directory ($CUSTOM_DIR): git ignores .git/hooks, so the hooks were NOT installed."
   echo "  Either remove that setting, or call the gates from your own hooks:"
-  echo "    bash .agent-core/insurance/gates/pre-commit.sh"
-  echo "    bash .agent-core/insurance/gates/commit-msg.sh \"\$1\""
+  echo "    bash $FOLDER/insurance/gates/pre-commit.sh"
+  echo "    bash $FOLDER/insurance/gates/commit-msg.sh \"\$1\""
 else
   HOOKS_DIR="$COMMON/hooks"
   mkdir -p "$HOOKS_DIR"
@@ -117,7 +122,7 @@ else
     if [ -z "$FOREIGN" ]; then
       FILE_COUNT="$(find "$DEST" -type f -not -path '*/__pycache__/*' | wc -l | tr -d ' ')"
       approve_fingerprint "$TARGET" "$FINGERPRINT" "$APPROVE" \
-        "This installer put $FILE_COUNT files in .agent-core/insurance. The settings file has no commands to run.
+        "This installer put $FILE_COUNT files in $FOLDER/insurance. The settings file has no commands to run.
 They run on your machine at every commit, so approving means you trust them." || true  # not approved is not a failure
     else
       echo "⚠ installed, NOT approved: the repository already had files, commands or weaker settings this installer did not write:"
@@ -142,8 +147,8 @@ fi
 echo "  $STEP. Type check, linter and tests are off: turn them on with steps.types / steps.lint / steps.tests (enabled and command)."
 echo "     After you change anything in the settings file, the next commit asks you to approve it once (it prints how)."
 STEP=$((STEP + 1))
-echo "  $STEP. Commit the package so other copies have it too: git add .agent-core insurance.config.json"
+echo "  $STEP. Commit the package so other copies have it too: git add $FOLDER insurance.config.json"
 STEP=$((STEP + 1))
-echo "  $STEP. Try it: ${PY[*]} .agent-core/insurance/selftest.py"
+echo "  $STEP. Try it: ${PY[*]} $FOLDER/insurance/selftest.py"
 [ "$HOOKS_OK" = 1 ] || exit 3
 exit 0

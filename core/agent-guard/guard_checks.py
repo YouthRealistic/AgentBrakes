@@ -213,7 +213,7 @@ def written_tokens(name, args, seg):
         return pos
     if name in ("tar", "bsdtar", "gtar"):
         return tar_folders(args)
-    if name == "unzip":  # the folder an archive is unpacked into: `-d folder`, glued `-d.agent-core`
+    if name == "unzip":  # the folder an archive is unpacked into: `-d folder`, glued `-d.agent-brakes`
         return [args[i + 1] for i, t in enumerate(args[:-1]) if t == "-d"] + [t[2:] for t in args if t.startswith("-d") and len(t) > 2]
     if name in ("chmod", "chown", "chgrp"):
         return permission_targets(name, args)

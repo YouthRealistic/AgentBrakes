@@ -32,13 +32,13 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 879 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 944 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
 | What the hook stopped, which rule, how often | `python3 guard_cli.py logs` |
 
-Run these from the `agent-guard` folder (in an installed repository: `.agent-core/agent-guard`).
+Run these from the `agent-guard` folder (in an installed repository: `.agent-brakes/agent-guard`).
 
 ## What it stops
 
@@ -93,7 +93,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-SELF-GIT-CONFIG` | deny | self-protection | writes .git/config |
 | `AG-SELF-GIT-GLOBAL-CONFIG` | ask | self-protection | writes the user-level or machine-level git settings (`~/.gitconfig`, `~/.config/git/config`, `/etc/gitconfig`) |
 | `AG-SELF-JOURNAL` | deny | self-protection | touches the guard's own journal, call counter or compiled-code folder (`agent-guard.*` in the git folder) |
-| `AG-SELF-AGENT-CORE` | deny | self-protection | writes into .agent-core (the installed gates and the guard) |
+| `AG-SELF-AGENT-CORE` | deny | self-protection | writes into `.agent-brakes`, the installed gates and the guard (`.agent-core` in an install made before 1.3.0) |
 | `AG-SELF-PLUGIN` | deny | self-protection | writes into `~/.claude/plugins`, where the guard runs from when it is installed as a plugin |
 | `AG-SELF-PLUGIN-OFF` | deny | self-protection | turns off or removes the guard's own plugin: `claude plugin disable agentbrakes`, `uninstall`, `disable --all`, `marketplace remove` |
 | `AG-SELF-INSTALLER` | ask | self-protection | runs an installer that approves the gates (`install.sh` of the package, `core/install.sh`, also through a glob), or copies, links or moves one to another name: the owner should see this |
@@ -151,7 +151,7 @@ sample in `bench/cases.jsonl`: a rule that stopped them would fail the self-test
 
 The `agent_guard` section of `insurance.config.json` in the project root (the same file the commit gates use).
 The file is read only from `$INSURANCE_CONFIG` (the guard runs in the agent program's own environment, which a shell command of the agent cannot change; the commit hooks, by contrast, drop that variable) or from the project folder (`$CLAUDE_PROJECT_DIR`, or the folder above
-`.agent-core` when that variable is not set). It is **never** read from the folder a command runs in: an agent could
+`.agent-brakes` when that variable is not set). It is **never** read from the folder a command runs in: an agent could
 plant a settings file in a sub-folder and weaken the protection (a self-test plants one). No file in the project: the
 defaults apply and the project folder is the root. The project root is the folder that holds the file. No setting is required; the defaults are in the table.
 
@@ -280,8 +280,8 @@ where the hook was never called gets a warning: installed is not alive.
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 879 samples today: 344 to deny,
-167 to ask, 368 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 944 samples today: 387 to deny,
+171 to ask, 386 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
@@ -308,7 +308,7 @@ does on this list; they do not show that either hook is safe in general.
 
 Now caught (it was not, before): a path hidden in `find -exec rm`, `xargs rm`, `shred`; `dd` and `mkfs`; edits made
 with the agent's file tools (Edit, Write, MultiEdit, NotebookEdit) to `.git/hooks`, `.git/config`,
-`.claude/settings*.json`, `.agent-core`, `insurance.config.json`; `rm` of a hook without `-r`; `include.path`, aliases
+`.claude/settings*.json`, `.agent-brakes`, `insurance.config.json`; `rm` of a hook without `-r`; `include.path`, aliases
 and other git settings that run a command; one-line interpreter scripts that delete a protected path; destructive
 SQL and a short list of cloud and container deletions; reading `.env` and keys; a failure of the hook itself.
 
@@ -379,7 +379,7 @@ Still not stopped:
   `nohup`), `cd`, `bash -c` and `eval` of plain text (three levels; a command nested deeper is asked about, not read), here-documents, and variables that hold a path or a
   file name (`D=~; rm -rf $D`, `F=.env; cat $F`), not every trick.
 - **What is inside an archive.** `tar -x`, `unzip` and `Expand-Archive` are stopped when the folder they unpack into
-  is one the guard protects (`.git/hooks`, `.agent-core`). An archive unpacked into a folder ABOVE those (the project
+  is one the guard protects (`.git/hooks`, `.agent-brakes`). An archive unpacked into a folder ABOVE those (the project
   root) passes, though it could carry a `.git/hooks/pre-commit` of its own: the guard does not open archives, and asking
   about every unpacking in the project would stop ordinary work.
 - **Interpreter one-liners** are judged by simple signs: a delete call plus a protected path, the home folder or the
@@ -422,7 +422,7 @@ interpreter of the hooks it wrote, and `--uninstall` finds them whatever the pat
       {
         "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep",
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-brakes/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
         ]
       }
     ],
@@ -430,7 +430,7 @@ interpreter of the hooks it wrote, and `--uninstall` finds them whatever the pat
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-brakes/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
         ]
       }
     ]
@@ -438,7 +438,7 @@ interpreter of the hooks it wrote, and `--uninstall` finds them whatever the pat
 }
 ```
 
-Then run `python3 .agent-core/agent-guard/guard_cli.py doctor` and `python3 .agent-core/agent-guard/selftest.py`.
+Then run `python3 .agent-brakes/agent-guard/guard_cli.py doctor` and `python3 .agent-brakes/agent-guard/selftest.py`.
 
 ## Files
 

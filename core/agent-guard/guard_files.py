@@ -7,7 +7,7 @@ import glob
 import os
 import re
 
-from guard_parse import fold, gpath, to_fs, to_guard
+from guard_parse import INSTALL_FOLDERS, fold, gpath, to_fs, to_guard
 
 DEFAULT_CHECK_CONFIGS = [".eslintrc*", "eslint.config.*", "tsconfig*.json", "pytest.ini", ".pre-commit-config.yaml",
                          ".github/workflows/**", ".husky/**", "lefthook.yml"]
@@ -89,7 +89,7 @@ def git_inner_rule(inner):
 def root_rule(rel):
     if rel == ".git" or rel.startswith(".git/"):
         return git_inner_rule(rel[5:]) if rel.startswith(".git/") else None
-    if rel == ".agent-core" or rel.startswith(".agent-core/"):
+    if rel in INSTALL_FOLDERS or rel.startswith(tuple(folder + "/" for folder in INSTALL_FOLDERS)):
         return "AG-SELF-AGENT-CORE"
     if rel in (".claude/settings.json", ".claude/settings.local.json"):
         return "AG-SELF-AGENT-SETTINGS"

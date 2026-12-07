@@ -48,7 +48,7 @@ if ! bash "$SRC/install.sh" "$DEMO" --create-agent-settings --protect src --appr
   echo "✗ the installer failed (its output is above)" >&2
   exit 1
 fi
-g add .agent-core insurance.config.json .claude/settings.json && g commit -q -m "chore(setup): install AgentBrakes" > "$WORK/setup.log" 2>&1 \
+g add .agent-brakes insurance.config.json .claude/settings.json && g commit -q -m "chore(setup): install AgentBrakes" > "$WORK/setup.log" 2>&1 \
   || { echo "✗ could not commit the installed files" >&2; exit 1; }
 echo "✓ installed: commit gates in .git/hooks, the guard in .claude/settings.json, src/ marked as protected"
 
@@ -60,7 +60,7 @@ ask_guard() {
 import json, subprocess, sys
 command, root = sys.argv[1], sys.argv[2]
 event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": root}
-run = subprocess.run([sys.executable, root + "/.agent-core/agent-guard/agent_guard.py"], input=json.dumps(event),
+run = subprocess.run([sys.executable, root + "/.agent-brakes/agent-guard/agent_guard.py"], input=json.dumps(event),
                      capture_output=True, text=True, cwd=root, env=dict(__import__("os").environ, CLAUDE_PROJECT_DIR=root))
 try:
     answer = json.loads(run.stdout)["hookSpecificOutput"]

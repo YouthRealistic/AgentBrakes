@@ -292,8 +292,8 @@ def check_hardening(base, home):
     installed = make_project(base, "harden-installed", {})
     install_copy(installed)
     code, out = call(None, "Bash", {"command": "rm -rf %s/src" % sh(installed)}, home, cwd=installed,
-                     hook="%s %s" % (PYTHON, sh_quote(os.path.join(installed, ".agent-core", "agent-guard", "agent_guard.py"))))
-    report(decision_of(out) == "deny" and "NOT set up" not in out, "with no $CLAUDE_PROJECT_DIR the project is the folder above .agent-core", out)
+                     hook="%s %s" % (PYTHON, sh_quote(os.path.join(installed, ".agent-brakes", "agent-guard", "agent_guard.py"))))
+    report(decision_of(out) == "deny" and "NOT set up" not in out, "with no $CLAUDE_PROJECT_DIR the project is the folder above .agent-brakes", out)
     # 2. project_root may not lead out of the project
     wild = make_project(base, "harden-root", {"project_root": "/"})
     code, out = call(wild, "Bash", {"command": "ls"}, home)
@@ -922,7 +922,7 @@ def cli(project, home, *arguments, stdin=None):
 def install_copy(project, matcher="Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep", drop=None, legacy=False):
     """Put a copy of the guard where the installer puts it and register it in .claude/settings.json. `legacy`: the
     registration of earlier versions, with no onFailure and no PreSkillShellCommand hook."""
-    folder = os.path.join(project, ".agent-core", "agent-guard")
+    folder = os.path.join(project, ".agent-brakes", "agent-guard")
     os.makedirs(folder, exist_ok=True)
     for item in os.listdir(HERE):
         if item.endswith(".py"):
@@ -931,7 +931,7 @@ def install_copy(project, matcher="Bash|PowerShell|Edit|Write|MultiEdit|Notebook
         os.remove(os.path.join(folder, drop))
     os.makedirs(os.path.join(project, ".claude"), exist_ok=True)
     # What the installer writes: the interpreter that really starts on this machine (python3, python or py -3).
-    command = '%s "$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py"' % PYTHON
+    command = '%s "$CLAUDE_PROJECT_DIR/.agent-brakes/agent-guard/agent_guard.py"' % PYTHON
     handler = {"type": "command", "command": command} if legacy else {"type": "command", "command": command, "onFailure": "block"}
     settings = {"hooks": {"PreToolUse": [{"matcher": matcher, "hooks": [handler]}]}}
     if not legacy:
@@ -968,7 +968,7 @@ def check_cli(base, home):
     code, out = cli(legacy, home, "doctor")
     report(code == 0 and "goes through unchecked" in out and "no PreSkillShellCommand hook" in out,
            "doctor: a registration without onFailure and without the skill-command hook is warned about", out)
-    good_hook = "%s %s" % (PYTHON, sh_quote(os.path.join(good, ".agent-core", "agent-guard", "agent_guard.py")))
+    good_hook = "%s %s" % (PYTHON, sh_quote(os.path.join(good, ".agent-brakes", "agent-guard", "agent_guard.py")))
     call(good, "Bash", {"command": "ls"}, home, hook=good_hook)
     code, out = cli(good, home, "doctor")
     report(code == 0 and "actually been called 1 times" in out, "doctor: shows how many times the hook has really been called", out)

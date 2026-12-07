@@ -10,7 +10,7 @@
 #   1. installs the Insurance package (commit gates, settings file, git hooks): see insurance/install.sh. It approves
 #      what it installed only when you run it in a live terminal (and type the word approve); `--approve` does it
 #      without a terminal (your own CI);
-#   2. copies the agent guard to `.agent-core/agent-guard` in the repository (over an old copy, deleting nothing);
+#   2. copies the agent guard to `.agent-brakes/agent-guard` in the repository (over an old copy, deleting nothing);
 #   3. hooks the agent guard into `.claude/settings.json`. Without --create-agent-settings it only prints the fragment.
 #      With it, a missing file is created, and an existing one gets the guard hooks added: its other settings and
 #      hooks stay, its exact old bytes are kept in .git/agent-core-settings.before-install.json, and --uninstall puts
@@ -90,6 +90,11 @@ if [ -n "$HOOK_PYTHON" ] && [ "$MODE" != uninstall ]; then
   esac
   echo "· the agent hook will start this interpreter: $HOOK_PYTHON"
 fi
+# The installed folder. An install made before 1.3.0 lives in `.agent-core`: it is refreshed where it is and keeps working.
+FOLDER=.agent-brakes
+if [ -d "$TARGET/.agent-core" ] && [ ! -d "$TARGET/.agent-brakes" ]; then
+  FOLDER=.agent-core
+fi
 COMMON="$(git -C "$TARGET" rev-parse --path-format=absolute --git-common-dir)"
 SETTINGS="$TARGET/.claude/settings.json"
 SETTINGS_BACKUP="$COMMON/agent-core-settings.before-install.json"
@@ -116,7 +121,7 @@ if [ "$MODE" = uninstall ]; then
       echo "· $HOOK is not ours: left as it is"
     fi
   done
-  for ITEM in "$TARGET/.agent-core" "$TARGET/insurance.config.json" "$COMMON"/insurance* "$COMMON/agent-guard.pycache"; do
+  for ITEM in "$TARGET/.agent-brakes" "$TARGET/.agent-core" "$TARGET/insurance.config.json" "$COMMON"/insurance* "$COMMON/agent-guard.pycache"; do
     [ -e "$ITEM" ] || continue
     mv "$ITEM" "$KEEP/"; MOVED=1
     echo "✓ moved aside: $ITEM"
@@ -135,15 +140,15 @@ if [ "$MODE" = uninstall ]; then
     echo "· $SETTINGS still registers the guard and was NOT changed: remove the entries whose command runs"
     echo "  agent_guard.py (under PreToolUse and PreSkillShellCommand). Until then Claude Code reports a missing hook."
   fi
-  echo "· if you committed .agent-core and insurance.config.json, commit their removal too: git add -A .agent-core insurance.config.json"
+  echo "· if you committed $FOLDER and insurance.config.json, commit their removal too: git add -A $FOLDER insurance.config.json"
   exit 0
 fi
 
 if [ "$MODE" = dry-run ]; then
   echo "Dry run: nothing is written. Installing into $TARGET would:"
   for PART in insurance agent-guard; do
-    if [ -e "$TARGET/.agent-core/$PART" ]; then echo "  · refresh $TARGET/.agent-core/$PART (files are overwritten, none deleted)"
-    else echo "  · create $TARGET/.agent-core/$PART"; fi
+    if [ -e "$TARGET/$FOLDER/$PART" ]; then echo "  · refresh $TARGET/$FOLDER/$PART (files are overwritten, none deleted)"
+    else echo "  · create $TARGET/$FOLDER/$PART"; fi
   done
   if [ -f "$TARGET/insurance.config.json" ]; then echo "  · keep your $TARGET/insurance.config.json as it is"
   else echo "  · create $TARGET/insurance.config.json"; fi
@@ -162,6 +167,10 @@ if [ "$MODE" = dry-run ]; then
   else echo "  · approve nothing (no terminal): the first commit would stop until you approve"; fi
 fi
 
+if [ "$FOLDER" != .agent-brakes ]; then
+  echo "· this repository has an install from before 1.3.0 in $FOLDER: it is refreshed there and keeps working."
+  echo "  To move it to .agent-brakes, run the installer with --uninstall and install again."
+fi
 if [ "$MODE" = install ]; then
 # 0. The protected folders, written before the gates are installed so that the installer approves the file as it is.
 if [ -n "$PROTECT" ]; then
@@ -181,7 +190,7 @@ echo
 
 # 2. The agent guard.
 for PART in agent-guard; do
-  DEST="$TARGET/.agent-core/$PART"
+  DEST="$TARGET/$FOLDER/$PART"
   if [ "$SRC/$PART" -ef "$DEST" ]; then
     echo "· $PART is already in $DEST: nothing to copy"
   else
@@ -200,9 +209,9 @@ fi
 # Two features of the fragment need a recent Claude Code: "onFailure" (2.1.295) and the PreSkillShellCommand event
 # (2.1.332; an older version warns about an unknown event at every start). They are kept only for a version that has
 # them. The version comes from `claude --version`, or from AGENT_CORE_CLAUDE_VERSION when that is set.
-FRAGMENT="$("${PY[@]}" - "$SRC/agent-guard/settings-fragment.json" "$PYTHON_COMMAND" <<'PY'
+FRAGMENT="$("${PY[@]}" - "$SRC/agent-guard/settings-fragment.json" "$PYTHON_COMMAND" "$FOLDER" <<'PY'
 import json, os, re, shutil, subprocess, sys
-path, python_command = sys.argv[1:3]
+path, python_command, folder = sys.argv[1:4]
 with open(path, encoding="utf-8") as handle:
     hooks = json.load(handle)["hooks"]
 for entries in hooks.values():
@@ -210,6 +219,7 @@ for entries in hooks.values():
         for hook in entry["hooks"]:
             if hook["command"].startswith("python3 "):
                 hook["command"] = python_command + hook["command"][len("python3"):]
+            hook["command"] = hook["command"].replace("/.agent-brakes/", "/%s/" % folder)  # an install made before 1.3.0
 text = os.environ.get("AGENT_CORE_CLAUDE_VERSION")
 if text is None:
     found = shutil.which("claude")
@@ -292,7 +302,7 @@ fi
 echo
 echo "What to do next:"
 STEP=1
-FINGERPRINT_NOW="$(cd "$TARGET" && bash .agent-core/insurance/gates/hook-shim.sh --fingerprint 2>/dev/null || true)"
+FINGERPRINT_NOW="$(cd "$TARGET" && bash $FOLDER/insurance/gates/hook-shim.sh --fingerprint 2>/dev/null || true)"
 if [ -z "$FINGERPRINT_NOW" ] || ! git -C "$TARGET" config --local --get-all insurance.trusted 2>/dev/null | grep -qxF "$FINGERPRINT_NOW"; then
   echo "  $STEP. Approve the gates YOURSELF, in your own terminal (an agent must not do it): run the line above that"
   echo "     starts with git -C and ends with insurance.trusted and a long fingerprint. Until then every commit stops."
@@ -302,7 +312,7 @@ if [ -z "$PROTECT" ]; then
   echo "  $STEP. Name the folders the agent must never delete: run this again with --protect src,docs (your folder names)."
   STEP=$((STEP + 1))
 fi
-echo "  $STEP. Commit by path: git add .agent-core insurance.config.json$( [ "$SETTINGS_DONE" = 1 ] && echo " .claude/settings.json" )"
+echo "  $STEP. Commit by path: git add $FOLDER insurance.config.json$( [ "$SETTINGS_DONE" = 1 ] && echo " .claude/settings.json" )"
 STEP=$((STEP + 1))
 if [ "$SETTINGS_DONE" = 1 ]; then
   echo "  $STEP. Start a NEW Claude Code session in this repository, so that it surely loads the new hooks."

@@ -32,7 +32,7 @@ if not getattr(sys.flags, "utf8_mode", 1):
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The bash that is first on the PATH (on Windows a bare "bash" could resolve to another one in the system folder).
 BASH = shutil.which("bash") or "bash"
-OWN_PARTS = ("insurance", "agent-guard")  # the only folders this installer may put under .agent-core
+OWN_PARTS = ("insurance", "agent-guard")  # the only folders this installer may put under .agent-brakes
 failures = []
 
 
@@ -66,13 +66,13 @@ def main():
         done = subprocess.run([BASH, installer, repo, "--approve"], capture_output=True, text=True, env=env)
         out = done.stdout + done.stderr
         report(done.returncode == 0, "the installer succeeds in a clean repository", out)
-        wanted = (".agent-core/insurance/gates/pre-commit.sh", ".agent-core/agent-guard/agent_guard.py", "insurance.config.json")
+        wanted = (".agent-brakes/insurance/gates/pre-commit.sh", ".agent-brakes/agent-guard/agent_guard.py", "insurance.config.json")
         report(all(os.path.isfile(os.path.join(repo, w)) for w in wanted), "the commit gates, the agent guard and the settings file are installed", out)
 
         def other_leak():
             files = all_files(repo)
-            leaked = [f for f in files if f.startswith(".agent-core/")
-                      and not any(f.startswith(".agent-core/" + p + "/") for p in OWN_PARTS)]
+            leaked = [f for f in files if f.startswith(".agent-brakes/")
+                      and not any(f.startswith(".agent-brakes/" + p + "/") for p in OWN_PARTS)]
             leaked += [f for f in files if f.startswith("docs/")]
             with open(os.path.join(repo, "insurance.config.json"), encoding="utf-8") as handle:
                 sections = json.load(handle)
@@ -89,14 +89,14 @@ def main():
         report(again.returncode == 0 and not other_leak(), "a second run is safe and still installs nothing beyond AgentBrakes", again.stdout + again.stderr)
         # The installed packages must be committable under their own gates (the quickstart does exactly this).
         run = lambda *a: subprocess.run(list(a), cwd=repo, capture_output=True, text=True, env=env)
-        run("git", "add", ".agent-core", "insurance.config.json")
+        run("git", "add", ".agent-brakes", "insurance.config.json")
         done = run("git", "commit", "-q", "-m", "chore(setup): add agent-core")
         report(done.returncode == 0, "the installed packages pass their own gates when committed", done.stdout + done.stderr)
         # ...and a file with a key-shaped string inside the package folder is still caught (only named sample files are exempt).
-        os.makedirs(os.path.join(repo, ".agent-core", "extra"))
-        with open(os.path.join(repo, ".agent-core", "extra", "leak.txt"), "w") as handle:
+        os.makedirs(os.path.join(repo, ".agent-brakes", "extra"))
+        with open(os.path.join(repo, ".agent-brakes", "extra", "leak.txt"), "w") as handle:
             handle.write("key = " + "AK" + "IA" + "Q7M2XK9PLD4HW8RT" + "\n")
-        run("git", "add", ".agent-core/extra/leak.txt")
+        run("git", "add", ".agent-brakes/extra/leak.txt")
         done = run("git", "commit", "-q", "-m", "chore(setup): add a file")
         report(done.returncode != 0 and "SEC-AWS-ACCESS-KEY" in done.stdout + done.stderr,
                "a file with a fake key inside the package folder, outside the named sample files, is stopped", done.stdout + done.stderr)
@@ -195,8 +195,8 @@ def main():
                    and not re.match(r'^(python3?|py -3)(\.exe)? "', first[0] if first else ""),
                    "planted fault: the old pattern (python3, python, py -3 only) does not know a hook with a full path, "
                    "the new one does", json.dumps(first))
-            report(not install_settings.is_our_hook({"command": 'other-tool --wrap "$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py"'})
-                   and not install_settings.is_our_hook({"command": '/opt/tools/runner "$CLAUDE_PROJECT_DIR/.agent-core/agent-guard/agent_guard.py"'}),
+            report(not install_settings.is_our_hook({"command": 'other-tool --wrap "$CLAUDE_PROJECT_DIR/.agent-brakes/agent-guard/agent_guard.py"'})
+                   and not install_settings.is_our_hook({"command": '/opt/tools/runner "$CLAUDE_PROJECT_DIR/.agent-brakes/agent-guard/agent_guard.py"'}),
                    "a hook of another tool that only mentions the guard file is not taken for the guard's own")
             done = subprocess.run([BASH, installer, repo_y, "--approve", "--create-agent-settings"], capture_output=True,
                                   text=True, env=env)
@@ -213,7 +213,7 @@ def main():
         for bad, why in (("python3", "FULL path"), (os.path.join(base, "no-such", "python3"), "does not start"),
                          ("/bin/sh", "file name must be")):
             done = subprocess.run([BASH, installer, repo_y, "--approve", "--python", bad], capture_output=True, text=True, env=env)
-            report(done.returncode == 2 and why in done.stderr and not os.path.exists(os.path.join(repo_y, ".agent-core")),
+            report(done.returncode == 2 and why in done.stderr and not os.path.exists(os.path.join(repo_y, ".agent-brakes")),
                    "planted fault: --python is refused before anything is installed (%s)" % why,
                    done.stdout + done.stderr)
         # --protect names the folders without editing the settings file by hand, and the result is approved.
@@ -224,7 +224,7 @@ def main():
         config_p = json.load(open(os.path.join(repo_p, "insurance.config.json"), encoding="utf-8"))
         event = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "rm -rf docs"},
                             "cwd": repo_p})
-        answer = subprocess.run([sys.executable, os.path.join(repo_p, ".agent-core", "agent-guard", "agent_guard.py")],
+        answer = subprocess.run([sys.executable, os.path.join(repo_p, ".agent-brakes", "agent-guard", "agent_guard.py")],
                                 input=event, capture_output=True, text=True, cwd=repo_p,
                                 env=dict(env, CLAUDE_PROJECT_DIR=repo_p)).stdout
         report(done.returncode == 0 and config_p.get("agent_guard", {}).get("protected_paths") == ["src", "docs"]
@@ -269,7 +269,7 @@ def main():
                and "PreToolUse" in out, "--dry-run says what would change and writes nothing (tree, hooks, git config)", out)
         # --uninstall takes out what the installer put in, gives the foreign hook back, keeps everything in one folder.
         done = subprocess.run([BASH, installer, repo_d, "--approve"], capture_output=True, text=True, env=env)
-        installed = done.returncode == 0 and os.path.isdir(os.path.join(repo_d, ".agent-core"))
+        installed = done.returncode == 0 and os.path.isdir(os.path.join(repo_d, ".agent-brakes"))
         done = subprocess.run([BASH, installer, repo_d, "--uninstall"], capture_output=True, text=True, env=env)
         out = done.stdout + done.stderr
         hook_path = os.path.join(repo_d, ".git", "hooks", "pre-commit")
@@ -280,10 +280,10 @@ def main():
                                  capture_output=True, text=True, env=env).stdout.strip()
         kept = [d for d in os.listdir(os.path.join(repo_d, ".git")) if d.startswith("agent-core-uninstalled-")]
         report(installed and done.returncode == 0 and hook_back and settings_kept and not trusted and kept
-               and not os.path.exists(os.path.join(repo_d, ".agent-core"))
+               and not os.path.exists(os.path.join(repo_d, ".agent-brakes"))
                and not os.path.exists(os.path.join(repo_d, ".git", "hooks", "commit-msg"))
                and not os.path.exists(os.path.join(repo_d, "insurance.config.json"))
-               and os.path.isfile(os.path.join(repo_d, ".git", kept[0], ".agent-core", "agent-guard", "agent_guard.py")),
+               and os.path.isfile(os.path.join(repo_d, ".git", kept[0], ".agent-brakes", "agent-guard", "agent_guard.py")),
                "--uninstall takes out the packages, hooks and approvals, gives the foreign hook back, leaves the agent "
                "settings alone and keeps what it took in .git/agent-core-uninstalled-*", out)
         # After that, an ordinary commit goes through with the foreign hook only.
@@ -308,6 +308,39 @@ def main():
             done = subprocess.run([BASH, installer, repo_f, "--approve"], capture_output=True, text=True, env=fake_env)
             report("Claude Code 2.1.250 is older than 2.1.295" in done.stdout + done.stderr,
                    "the installer reads the version from claude --version", done.stdout + done.stderr)
+        # An install made before 1.3.0 lives in the old folder. It is refreshed there (no second folder appears), its
+        # agent hook names the old folder, its gates still stop a commit, the guard still protects the folder, and
+        # --uninstall takes it out.
+        old = ".agent-" + "core"
+        repo_o = os.path.join(base, "repo-old")
+        os.makedirs(os.path.join(repo_o, old, "insurance"))
+        subprocess.run(["git", "init", "-q", repo_o], env=env, capture_output=True)
+        done = subprocess.run([BASH, installer, repo_o, "--approve", "--create-agent-settings"], capture_output=True, text=True, env=env)
+        out = done.stdout + done.stderr
+        inside = lambda *parts: os.path.join(repo_o, *parts)
+        report(done.returncode == 0 and os.path.isfile(inside(old, "agent-guard", "agent_guard.py"))
+               and os.path.isfile(inside(old, "insurance", "gates", "pre-commit.sh")) and not os.path.exists(inside(".agent-brakes")),
+               "an install made before 1.3.0 is refreshed in its old folder; no second folder appears", out)
+        settings_text = open(inside(".claude", "settings.json"), encoding="utf-8").read() if os.path.isfile(inside(".claude", "settings.json")) else ""
+        report("/%s/agent-guard/agent_guard.py" % old in settings_text and ".agent-brakes" not in settings_text,
+               "its agent hook names the old folder, not the new one", settings_text)
+        report("before 1.3.0" in out and "git add %s " % old in out, "the installer says that the folder is the old one and names it in the next steps", out)
+        with open(inside("leak.txt"), "w") as handle:
+            handle.write("key = " + "AK" + "IA" + "Q7M2XK9PLD4HW8RT" + "\n")
+        subprocess.run(["git", "add", "leak.txt"], cwd=repo_o, capture_output=True, env=env)
+        done = subprocess.run(["git", "commit", "-q", "-m", "chore(setup): add a file"], cwd=repo_o, capture_output=True, text=True, env=env)
+        report(done.returncode != 0 and "secret_scan" in done.stdout + done.stderr,
+               "planted fault: the gates in the old folder stop a commit with a key-shaped string", done.stdout + done.stderr)
+        for folder in (old, ".agent-brakes"):
+            event = {"tool_name": "Bash", "tool_input": {"command": "rm -rf %s" % folder}, "cwd": repo_o}
+            done = subprocess.run([sys.executable, inside(old, "agent-guard", "agent_guard.py")], input=json.dumps(event),
+                                  capture_output=True, text=True, env=dict(env, CLAUDE_PROJECT_DIR=repo_o))
+            report("AG-SELF-AGENT-CORE" in done.stdout + done.stderr,
+                   "planted fault: the guard started from the old folder refuses `rm -rf %s`" % folder, done.stdout + done.stderr)
+        done = subprocess.run([BASH, installer, repo_o, "--uninstall"], capture_output=True, text=True, env=env)
+        left = open(inside(".claude", "settings.json"), encoding="utf-8").read() if os.path.isfile(inside(".claude", "settings.json")) else ""
+        report(done.returncode == 0 and not os.path.exists(inside(old)) and "agent_guard.py" not in left,
+               "--uninstall takes the old folder and its agent hook out", done.stdout + done.stderr + left)
     print()
     if failures:
         print("✗ %d check(s) failed" % len(failures))

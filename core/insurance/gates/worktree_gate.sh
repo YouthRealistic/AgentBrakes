@@ -28,7 +28,8 @@ for NAME in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
 done
 
 own_check() {
-  local gate="${1:-}" own="$TOP/.agent-core/insurance/gates/pre-commit.sh" problems=() line count=0 wt hooks
+  local gate="${1:-}" own="$TOP/.agent-brakes/insurance/gates/pre-commit.sh" problems=() line count=0 wt hooks
+  [ -f "$own" ] || own="$TOP/.agent-core/insurance/gates/pre-commit.sh"  # an install made before 1.3.0
   if [ -z "$gate" ]; then
     problems+=('the path of the running gates was not passed: call it as bash worktree_gate.sh --own "$0"')
   elif [ -f "$own" ] && [ ! "$gate" -ef "$own" ]; then
@@ -79,7 +80,7 @@ selftest() {
 
   # A branch copy with its OWN gates: they carry a marker, and the commit must run exactly them.
   git -C "$main" worktree add -q -b branch "$branch" 2>/dev/null
-  printf '\necho "BRANCH-GATE-MARK"\n' >> "$branch/.agent-core/insurance/gates/pre-commit.sh"
+  printf '\necho "BRANCH-GATE-MARK"\n' >> "$branch/.agent-brakes/insurance/gates/pre-commit.sh"
   # Changed gates do not run until approved (the hook's trust check), so approve them as the owner would.
   out="$(cd "$branch" && git commit -qm 'chore(stand): unapproved gates' --allow-empty 2>&1)" \
     && problems+=("changed gates in the branch copy ran without approval")
@@ -101,7 +102,7 @@ selftest() {
   # Planted fault: the main copy's gates started from a branch copy must turn red.
   echo 4 >> "$branch/f"
   git -C "$branch" add f
-  out="$(cd "$branch" && bash "$main/.agent-core/insurance/gates/pre-commit.sh" 2>&1)"; code=$?
+  out="$(cd "$branch" && bash "$main/.agent-brakes/insurance/gates/pre-commit.sh" 2>&1)"; code=$?
   [ "$code" != 0 ] || problems+=("planted fault: foreign gates in the branch copy did not stop the commit")
   case "$out" in *'foreign gates are running'*) ;; *) problems+=("planted fault: no \"foreign gates are running\" message: $out") ;; esac
 

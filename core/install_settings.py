@@ -24,7 +24,7 @@ OURS = "agent_guard.py"
 # its file name reads as Python, so a hook of another tool that only mentions the guard file is not taken for ours.
 PYTHON_NAME = r'(?:python|pypy)[\d.]*(?:\.exe)?'
 OUR_COMMAND = re.compile(r'^(?:(?:[^\s"\']*[/\\])?%s|"[^"]*[/\\]%s"|py(?:\.exe)? -3) '
-                         r'"\$CLAUDE_PROJECT_DIR/\.agent-core/agent-guard/agent_guard\.py"$' % (PYTHON_NAME, PYTHON_NAME), re.I)
+                         r'"\$CLAUDE_PROJECT_DIR/\.agent-(?:brakes|core)/agent-guard/agent_guard\.py"$' % (PYTHON_NAME, PYTHON_NAME), re.I)
 
 
 def read_json(path):

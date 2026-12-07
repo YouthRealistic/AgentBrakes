@@ -10,7 +10,7 @@ import re
 import sys
 
 import guard_checks  # noqa: E402
-from guard_parse import is_remote_rsync_place  # noqa: E402
+from guard_parse import INSTALL_FOLDERS, is_remote_rsync_place  # noqa: E402
 import guard_insurance  # noqa: E402
 import guard_log  # noqa: E402
 from guard_files import (DEFAULT_CHECK_CONFIGS, DEFAULT_SECRET_FILES, FILE_TOOLS, SECRET_FILES_ALLOW,  # noqa: E402
@@ -78,7 +78,8 @@ HERE = gpath.dirname(gpath.abspath(__file__))
 
 
 def project_folder():
-    """The project folder: $CLAUDE_PROJECT_DIR, else the folder above `.agent-core` that holds this guard, else ''.
+    """The project folder: $CLAUDE_PROJECT_DIR, else the folder above `.agent-brakes` (or the older `.agent-core`)
+    that holds this guard, else ''.
 
     The folder the agent's command runs in is NOT used: an agent could plant a settings file in a sub-folder.
     """
@@ -86,8 +87,9 @@ def project_folder():
     if env:
         return to_guard(env)
     parts = gpath.realpath(to_guard(HERE)).split(gpath.sep)
-    if ".agent-core" in parts:
-        return gpath.sep.join(parts[:len(parts) - 1 - parts[::-1].index(".agent-core")]) or gpath.sep
+    for folder in INSTALL_FOLDERS:
+        if folder in parts:
+            return gpath.sep.join(parts[:len(parts) - 1 - parts[::-1].index(folder)]) or gpath.sep
     return ""
 
 
