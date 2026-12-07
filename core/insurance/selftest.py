@@ -63,7 +63,9 @@ def report(ok, name, detail=""):
     if not ok:
         failures.append(name)
         if detail:
-            for line in detail.strip().splitlines()[-8:]:
+            lines = detail.strip().splitlines()
+            crossed = [l for l in lines[:-8] if l.lstrip().startswith("\u2717")]
+            for line in crossed + lines[-8:]:
                 print("    " + line)
 
 

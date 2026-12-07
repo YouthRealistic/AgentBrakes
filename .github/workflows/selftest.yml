@@ -21,7 +21,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.12"]
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04   # the newest Ubuntu image no longer offers Python 3.9
             python: "3.9"
     defaults:
       run:
