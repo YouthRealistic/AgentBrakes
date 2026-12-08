@@ -45,7 +45,7 @@ The rest of the list:
   writer (`+=`, `Set-Variable`, `-OutVariable`, `variable:`, a block, a type accessor). A new spelling of a write may
   still slip past. Known ones, not followed: `Invoke-Expression` or `&` on a text built at run time, a name read from a
   file or `Read-Host`, a name set by a script block or a function called from the same line, a splatted hash
-  (`@args`), `Set-Alias`, `%`-style pipelines that write a variable. The guard is for a careless agent, not for a command
+  (`@args`), `Set-Alias`, a shortened parameter (`-outv`), a list assignment (`$a, $b = ...`), `rv`, `clv`, `$ExecutionContext`, `%`-style pipelines that write a variable. The guard is for a careless agent, not for a command
   that hides.
 
 - **A deliberate attacker**, or an agent told to get around it. The guard reads command text; a spelling nobody wrote
