@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 (not released yet)
+## 1.3.0
 
 - The installed folder is called `.agent-brakes/`, like the product. It used to be `.agent-core/`, an older name of this
   project. An install made before this version keeps working where it is: the commit hook, the gates, the guard and
