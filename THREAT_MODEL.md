@@ -40,6 +40,14 @@ it seemed useful. It is not trying to beat the guard. When it is refused, it rea
 
 The rest of the list:
 
+- **A PowerShell variable written in a way the guard does not list.** The plugin rule puts a variable's value in only
+  for a quoted text set once in the command, and it falls back to "unknown, so stop" at the first sign of another
+  writer (`+=`, `Set-Variable`, `-OutVariable`, `variable:`, a block, a type accessor). A new spelling of a write may
+  still slip past. Known ones, not followed: `Invoke-Expression` or `&` on a text built at run time, a name read from a
+  file or `Read-Host`, a name set by a script block or a function called from the same line, a splatted hash
+  (`@args`), `Set-Alias`, `%`-style pipelines that write a variable. The guard is for a careless agent, not for a command
+  that hides.
+
 - **A deliberate attacker**, or an agent told to get around it. The guard reads command text; a spelling nobody wrote
   down yet passes. A command assembled in variables (`x=rm; $x -rf ~`), `eval` of text built at run time, an alias, or
   a decoder it does not know (`gzip -d | sh`, `rev | sh`) is not followed. The textbook form, `base64 -d | sh`, is asked

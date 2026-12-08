@@ -12,9 +12,9 @@
 - PowerShell: the plugin rule now puts in a plugin name held in a variable the same command set to a quoted text
   (`$n = 'agentbrakes'; claude plugin disable $n`), so a variable that holds another plugin's name is no longer stopped.
   The value is trusted only when it is certain: a bare word, a value built from pieces (`'agent' + 'brakes'`), a variable
-  changed with `+=`, `Set-Variable` or inside a block, or any variable the guard cannot read is still taken for the guard's own name. Claude Code
+  changed with `+=`, `Set-Variable`, `-OutVariable`, the `variable:` drive or inside a block, or any variable the guard cannot read is still taken for the guard's own name. Claude Code
   started through `npx`, `node`, `bunx`, `pnpm`, `yarn` or `npm` is read in PowerShell as it already was in Bash.
-- Bench: 956 samples (569 to stop, 387 to pass).
+- Bench: 958 samples (571 to stop, 387 to pass).
 
 ## 1.3.0
 

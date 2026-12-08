@@ -28,7 +28,9 @@ UNPACK = ("expand-archive",)
 FETCH = ("iwr", "irm", "invoke-webrequest", "invoke-restmethod", "curl", "wget")  # `-OutFile` names a file they write
 SHELLS = ("bash", "sh", "zsh", "dash")  # `bash -c "text"`: the text is a command of that shell
 POWERSHELLS = ("pwsh", "powershell")
-SHIFTING = re.compile(r"[+\-*/%.]=|\$\w+\s*(?:\+\+|--)|set-variable|\bsv\b|new-variable|\bnv\b|clear-variable|remove-variable|\[ref\]|[{}]"
+SHIFTING = re.compile(r"[+\-*/%.]=|\$\w+\s*(?:\+\+|--)|set-variable|\bsv\b|new-variable|\bnv\b|clear-variable|remove-variable|[{}\[]|::|variable:"
+                      r"|-(?:out|pipeline|error|warning|information)variable|-(?:ov|pv|ev|wv|iv)\b"
+                      r"|\btee(?:-object)?\b|\b(?:set-item|si|new-item|ni|set-content)\b"
                       r"|\b(?:if|while|switch|foreach|for|do|try|get-variable|gv)\b", re.I)
 LAUNCHERS = ("npx", "node", "bunx", "pnpx", "pnpm", "yarn", "npm")  # programs that can start Claude Code
 START = ("start-process", "saps", "start")
