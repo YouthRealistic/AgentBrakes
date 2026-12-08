@@ -10,7 +10,8 @@ import re
 from guard_parse import INSTALL_FOLDERS, fold, gpath, to_fs, to_guard
 
 DEFAULT_CHECK_CONFIGS = [".eslintrc*", "eslint.config.*", "tsconfig*.json", "pytest.ini", ".pre-commit-config.yaml",
-                         ".github/workflows/**", ".husky/**", "lefthook.yml"]
+                         ".github/workflows/**", ".husky/**", "lefthook.yml",
+                         "vitest.config.*", "jest.config.*", "ruff.toml", ".ruff.toml", "biome.json", "biome.jsonc"]
 DEFAULT_SECRET_FILES = [".env", ".env.*", "*.pem", "id_rsa*", "id_ed25519*", ".npmrc", ".netrc", "credentials.json",
                         "*.keystore", "~/.ssh/**", "~/.aws/credentials"]
 BUILTIN_CHECK_CONFIGS = ["insurance.secrets-baseline.json"]  # the list of known secret findings: always a check setting

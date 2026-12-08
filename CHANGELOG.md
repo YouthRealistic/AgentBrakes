@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.1
+
+- After an outside review: when the agent runs an installer with `--approve`, the question now says plainly that it
+  approves the gates without you typing `approve`. A tired "allow" no longer hides the flag.
+- Edits of `vitest.config.*`, `jest.config.*`, `ruff.toml`, `.ruff.toml`, `biome.json` and `biome.jsonc` are asked about
+  (`AG-CHECKCFG-EDIT`), like the other test and linter settings. `package.json` and `pyproject.toml` stay out: an agent
+  edits them all the time to add a package, and a question on each edit would teach people to click through.
+- `THREAT_MODEL.md` puts the gaps people hit most first: a one-off script, MCP tools, another AI tool in the same
+  folder, and a broad search that can take in a secret file not listed in `.gitignore`.
+- PowerShell: the plugin rule now puts in a plugin name held in a variable the same command set to a quoted text
+  (`$n = 'agentbrakes'; claude plugin disable $n`), so a variable that holds another plugin's name is no longer stopped.
+  The value is trusted only when it is certain: a bare word, a value built from pieces (`'agent' + 'brakes'`), a variable
+  changed with `+=`, `Set-Variable` or inside a block, or any variable the guard cannot read is still taken for the guard's own name. Claude Code
+  started through `npx`, `node`, `bunx`, `pnpm`, `yarn` or `npm` is read in PowerShell as it already was in Bash.
+- Bench: 956 samples (569 to stop, 387 to pass).
+
 ## 1.3.0
 
 - The installed folder is called `.agent-brakes/`, like the product. It used to be `.agent-core/`, an older name of this

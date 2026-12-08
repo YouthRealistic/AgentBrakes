@@ -56,7 +56,7 @@
     "journal_command_chars": 200,
     "log_input": "masked",
     "protect_guard_files": true,
-    "check_config_files": [".eslintrc*", "eslint.config.*", "tsconfig*.json", "pytest.ini", ".pre-commit-config.yaml", ".github/workflows/**", ".husky/**", "lefthook.yml", "insurance.secrets-baseline.json"],
+    "check_config_files": [".eslintrc*", "eslint.config.*", "tsconfig*.json", "pytest.ini", ".pre-commit-config.yaml", ".github/workflows/**", ".husky/**", "lefthook.yml", "vitest.config.*", "jest.config.*", "ruff.toml", ".ruff.toml", "biome.json", "biome.jsonc", "insurance.secrets-baseline.json"],
     "protect_secrets_read": true,
     "secret_files": [".env", ".env.*", "*.pem", "id_rsa*", "id_ed25519*", ".npmrc", ".netrc", "credentials.json", "*.keystore", "~/.ssh/**", "~/.aws/credentials", "insurance-baseline.key"],
     "secret_files_allow": [".env.example", ".env.sample", ".env.template", "*.pub"]

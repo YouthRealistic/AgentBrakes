@@ -159,6 +159,12 @@ def check_answer_shape(base, home):
            "the answer is a PreToolUse deny with an identifier and a reason", out)
     code, out = call(project, "Bash", {"command": "docker system prune -a"}, home)
     report(decision_of(out) == "ask" and "confirm" in reason_of(out), "an ask answer says a person decides", out)
+    code, out = call(project, "Bash", {"command": "bash core/insurance/install.sh . --approve"}, home)
+    report(decision_of(out) == "ask" and "without you typing" in reason_of(out),
+           "an installer run with --approve: the question says plainly it approves without the person", out)
+    code, out = call(project, "Bash", {"command": "bash core/insurance/install.sh ."}, home)
+    report(decision_of(out) == "ask" and "without you typing" not in reason_of(out),
+           "an installer run without --approve: no such warning", out)
 
 
 def check_unconfigured(base, home):

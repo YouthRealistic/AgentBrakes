@@ -27,6 +27,19 @@ it seemed useful. It is not trying to beat the guard. When it is refused, it rea
 
 ## What it does NOT protect against
 
+**The gaps that come up most in ordinary work, with no bad intent:**
+
+- **A one-off script.** The agent writes `cleanup.py` or a migration and runs it. The guard sees `python3 cleanup.py`,
+  not what the file does. Read such a script before you let it run against real data.
+- **MCP tools.** A database, cloud or GitHub connected through MCP is reached without a shell command, so the guard
+  never sees it. Give such a tool a read-only or test account; never a production login.
+- **Another agent or editor in the same project.** The guard is a Claude Code hook. The same folder opened in another
+  AI tool has no guard at all, and that tool can write the gates' approval into `.git/config`.
+- **A broad search.** A `Grep` over the whole project or with a wide pattern (`*`, `*.json`) is let through even when a
+  secret file would match it. The search tool skips files listed in `.gitignore`, so keep every secret file there.
+
+The rest of the list:
+
 - **A deliberate attacker**, or an agent told to get around it. The guard reads command text; a spelling nobody wrote
   down yet passes. A command assembled in variables (`x=rm; $x -rf ~`), `eval` of text built at run time, an alias, or
   a decoder it does not know (`gzip -d | sh`, `rev | sh`) is not followed. The textbook form, `base64 -d | sh`, is asked

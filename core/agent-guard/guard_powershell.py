@@ -28,6 +28,9 @@ UNPACK = ("expand-archive",)
 FETCH = ("iwr", "irm", "invoke-webrequest", "invoke-restmethod", "curl", "wget")  # `-OutFile` names a file they write
 SHELLS = ("bash", "sh", "zsh", "dash")  # `bash -c "text"`: the text is a command of that shell
 POWERSHELLS = ("pwsh", "powershell")
+SHIFTING = re.compile(r"[+\-*/%.]=|\$\w+\s*(?:\+\+|--)|set-variable|\bsv\b|new-variable|\bnv\b|clear-variable|remove-variable|\[ref\]|[{}]"
+                      r"|\b(?:if|while|switch|foreach|for|do|try|get-variable|gv)\b", re.I)
+LAUNCHERS = ("npx", "node", "bunx", "pnpx", "pnpm", "yarn", "npm")  # programs that can start Claude Code
 START = ("start-process", "saps", "start")
 # Parameters that take a value, for the commands that write (the word after them is not the file written).
 WRITE_VALUES = ("value", "encoding", "inputobject", "destination", "newname", "destinationpath", "itemtype", "type",
@@ -187,6 +190,8 @@ class Reader:
     def __init__(self, guard):
         self.g = guard
         self.variables = {}
+        self.quoted = set()  # variables whose value is a quoted text written in this command: the value is certain
+        self.shifting = False  # the command changes variables in a way the guard does not follow
         self.here = guard.cwd
         self.hook_runner_off = self.git_seen = False
         self.read_count = 0
@@ -206,6 +211,14 @@ class Reader:
             return match.group(0) if value is None else value
         word = re.sub(r"(?<!\x01)\$(?:\{([\w:]+)\}|((?:env:)?\w+))", put, word)
         return word.replace("\x01", "")
+
+    def certain_value(self, word):
+        """Like `value_of`, but a variable is put in only when its value is certain (a quoted text set in this command and
+        not changed in a way the guard does not follow); otherwise the `$word` stays and reads as an unknown name."""
+        names = re.findall(r"(?<!\x01)\$\{?((?:env:)?\w+)", word)
+        if names and (self.shifting or any(n.lower() not in self.quoted for n in names)):
+            return word.replace("\x01", "")
+        return self.value_of(word).replace("\x01", "")
 
     def paths(self, word):
         """The paths one word names (a comma list names several), with forward slashes."""
@@ -483,7 +496,7 @@ class Reader:
                     self.g.add("AG-SECRET-ENV-DUMP", "prints $env:%s" % found.group(1))
                     return
 
-    def assignment(self, words):
+    def assignment(self, words, raw=""):
         """`$name = 'text'` or `$env:NAME = 0`: remember the text. Returns None when the statement is not an
         assignment, else the words of the command whose result is assigned (empty for a plain text)."""
         found = re.fullmatch(r"\$(?:global:|script:|local:)?((?:env:)?\w+)(?:=(.*))?", words[0], re.S)
@@ -498,17 +511,22 @@ class Reader:
         name = found.group(1).lower()
         if len(rest) != 1:
             self.variables[name] = None  # set to something the guard cannot follow: unknown from here on
+            self.quoted.discard(name)
             return rest
         value = rest[0]
         if name.startswith("env:") and name[4:] in HOOK_RUNNERS and re.fullmatch(r"0|\$false|false", value, re.I):
             self.hook_runner_off = True
-        if "$" not in value and LIST not in value:
+        self.quoted.discard(name)
+        if "$" not in value and LIST not in value and not re.search(r"[+()\[\]{}]", value):  # a value built from pieces is unknown
             self.variables[name] = value
+            if re.search(r"=\s*(['\"])[^'\"]*\1\s*$", raw or ""):  # a bare word is a command, its result is the value
+                self.quoted.add(name)
         else:
             self.variables[name] = None
         return []
 
     def read(self, command):
+        self.shifting = bool(SHIFTING.search(command))
         self.statements(command)
         if self.hook_runner_off and self.git_seen:
             self.g.add("AG-BYPASS-HOOKRUNNER", "$env:HUSKY = 0")
@@ -523,7 +541,7 @@ class Reader:
                         self.g.add("AG-INPUT-TOO-LONG", "more than %d commands in one call" % MAX_STATEMENTS)
                     return
                 if number == 0:
-                    assigned = self.assignment(words)
+                    assigned = self.assignment(words, raw)
                     if assigned is not None:
                         words = assigned
                         if not words:
@@ -544,8 +562,14 @@ class Reader:
                     # The program is written `git`: PowerShell takes `GIT` or `Git.EXE` for the same one.
                     line = " ".join(shlex.quote(w.replace(LIST, ",").replace("\x01", "")) for w in ["git"] + rest)
                     self.g.check_bash(line, self.here)
-                elif re.sub(r"\.(cmd|bat|ps1)$", "", program) == "claude":  # `claude plugin disable`: the same check as in Bash
-                    self.g.check_bash(" ".join(shlex.quote(w.replace("\x01", "")) for w in ["claude"] + rest), self.here)
+                elif re.sub(r"\.(cmd|bat|ps1)$", "", program) == "claude" or (
+                        re.sub(r"\.(cmd|bat|ps1)$", "", program) in LAUNCHERS and any(w.lower() in ("plugin", "plugins") for w in rest)):
+                    # `claude plugin disable`, or Claude Code started through npx or node: the same check as in Bash.
+                    # A variable this command set (`$n = 'agentbrakes'`) is put in; one the guard cannot read stays a
+                    # `$word`, and the Bash check takes an unread plugin name for the guard's own.
+                    words_now = [self.certain_value(w) for w in rest]
+                    first = re.sub(r"\.(cmd|bat|ps1)$", "", program)
+                    self.g.check_bash(" ".join(shlex.quote(w) for w in [first] + words_now), self.here)
                 elif name in REMOVE:
                     self.g.safely(self.check_remove, name, rest, piped_from)
                 elif name in READ:

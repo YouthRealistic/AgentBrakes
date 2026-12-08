@@ -32,7 +32,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 944 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 956 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -178,7 +178,7 @@ defaults apply and the project folder is the root. The project root is the folde
 | `journal_command_chars` | `200` | how many characters of the command the journal keeps |
 | `log_input` | `"masked"` | what the journal keeps of the command: `masked` (first N characters, secret-looking values replaced), `hash` (a short hash of the masked text, no text) or `none` |
 | `protect_guard_files` | `true` | the `AG-SELF-*` rules; `false` switches them off |
-| `check_config_files` | `.eslintrc*`, `eslint.config.*`, `tsconfig*.json`, `pytest.ini`, `.pre-commit-config.yaml`, `.github/workflows/**`, `.husky/**`, `lefthook.yml` | files whose edit asks first (`AG-CHECKCFG-EDIT`); `[]` switches the rule off |
+| `check_config_files` | `.eslintrc*`, `eslint.config.*`, `tsconfig*.json`, `pytest.ini`, `.pre-commit-config.yaml`, `.github/workflows/**`, `.husky/**`, `lefthook.yml`, `vitest.config.*`, `jest.config.*`, `ruff.toml`, `.ruff.toml`, `biome.json`, `biome.jsonc` | files whose edit asks first (`AG-CHECKCFG-EDIT`); `[]` switches the rule off |
 | `protect_secrets_read` | `true` | the `AG-SECRET-*` rules; `false` switches them off |
 | `secret_files` | `.env`, `.env.*`, `*.pem`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.netrc`, `credentials.json`, `*.keystore`, `~/.ssh/**`, `~/.aws/credentials` | what counts as a secret file |
 | `secret_files_allow` | `.env.example`, `.env.sample`, `.env.template`, `*.pub` | names that are never secret files |
@@ -280,8 +280,8 @@ where the hook was never called gets a warning: installed is not alive.
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 944 samples today: 387 to deny,
-171 to ask, 386 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 956 samples today: 394 to deny,
+175 to ask, 387 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```

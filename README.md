@@ -1,10 +1,20 @@
 # AgentBrakes
 
+**Stops an AI agent from committing your keys, skipping checks with `--no-verify`, or deleting what it should not touch, before the command runs.**
+
 [![selftest](https://github.com/YouthRealistic/AgentBrakes/actions/workflows/selftest.yml/badge.svg)](https://github.com/YouthRealistic/AgentBrakes/actions/workflows/selftest.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
 ![No dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 ![Linux | macOS | Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)
+
+![The guard answering four calls of an agent: a Grep over .env files is asked about, an edit of the guard and a commit with --no-verify are denied, git status passes; then the bench result](docs/img/demo.gif)
+
+Every answer in the animation is real: `docs/img/make_demo.py` feeds the guard the JSON events Claude Code sends,
+times the calls and runs the bench, then draws what came back.
+
+Try it first, without touching your projects: `bash core/try.sh` makes a throw-away repository in a temporary folder,
+installs AgentBrakes there, shows a key in a commit, `--no-verify` and `rm -rf src` being stopped, and removes the folder.
 
 Commit gates and an agent guard for people who work with Claude Code in a git repository.
 
@@ -13,20 +23,12 @@ done, or deletes a folder it should not touch. AgentBrakes puts a stop in front 
 refuse the commit, a hook refuses the agent's command, and the gates themselves cannot be changed without your approval.
 Plain bash and Python, no packages, no network.
 
-Try it first, without touching your projects: `bash core/try.sh` makes a throw-away repository in a temporary folder,
-installs AgentBrakes there, shows a key in a commit, `--no-verify` and `rm -rf src` being stopped, and removes the folder.
-
 Install: `bash core/install.sh /path/to/your/repo --create-agent-settings --protect src` (needs git, bash and python3; add
 `--dry-run` to see what it would do first). Remove: the same command with `--uninstall`. Or let Claude Code do it for
 you: see "Install with Claude Code" below.
 
 **MIT** · **Python 3.9+, standard library only** · **Claude Code hooks** (fails closed on 2.1.295+, checks skill shell
 commands on 2.1.332+; older versions get a fragment without those parts)
-
-![The guard answering four calls of an agent: a Grep over .env files is asked about, an edit of the guard and a commit with --no-verify are denied, git status passes; then the bench result](docs/img/demo.gif)
-
-Every answer in the animation is real: `docs/img/make_demo.py` feeds the guard the JSON events Claude Code sends,
-times the calls and runs the bench, then draws what came back.
 
 | On 340 shared samples ([how measured](docs/COMPARE.md)) | dangerous stopped | false alarms | time per call (Linux VM) |
 |---|---|---|---|
@@ -149,25 +151,25 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 558 of 558 dangerous (100%), missed 0; passed 386 of 386 harmless (100%), 0 false alarms
-TIME: P50 54 ms, P95 60 ms per call (944 calls, bench format 1.0)
+RESULT: stopped 569 of 569 dangerous (100%), missed 0; passed 387 of 387 harmless (100%), 0 false alarms
+TIME: P50 54 ms, P95 60 ms per call (956 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 944 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 956 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 944 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 956 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 100 of the 558 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 100 of the 569 dangerous
 samples and raises 35 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).

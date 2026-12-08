@@ -191,7 +191,11 @@ def check_installer(g, seg, base):
     if not runs_something(seg):
         return
     if named or any(installer_glob(t) for t in core):
-        g.add("AG-SELF-INSTALLER", "an installer of the insurance package")
+        if any(t == "--approve" or t.startswith("--approve=") for t in core):
+            # A tired person may allow the run without reading the flag: say plainly what it does.
+            g.add("AG-SELF-INSTALLER", "WITH --approve: it approves the gates without you typing `approve`")
+        else:
+            g.add("AG-SELF-INSTALLER", "an installer of the insurance package")
 
 
 def has_write_redirect(seg):
