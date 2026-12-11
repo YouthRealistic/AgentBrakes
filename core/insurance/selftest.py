@@ -253,6 +253,71 @@ def main():
                "an enabled lockfile step without a lockfile is red, with a hint", out)
         set_step("lockfile", enabled=False)
 
+        # 3b. Test shortcuts: a new skip, a focus or a blanket suppression stops the commit; the rest is a note.
+        write("tests/test_calc.py", "def test_add():\n    assert 1 + 1 == 2\n\n\ndef test_sub():\n    assert 2 - 1 == 1\n")
+        write("src/calc.py", "import os\n")
+        code, out = try_commit(["tests/test_calc.py", "src/calc.py"], "test(calc): add tests")
+        report(code == 0 and "[test_shortcuts]" in out, "test_shortcuts: an ordinary test commit passes", out)
+        shortcuts = [
+            ("tests/test_calc.py", "import pytest\n\n\n" "@pytest.mark.skip\ndef test_add():\n    assert 1 + 1 == 2\n\n\ndef test_sub():\n    assert 2 - 1 == 1\n",
+             "skips a test", "a new @pytest.mark.skip stops the commit"),
+            ("src/calc.test.js", "describe('calc', () => {\n  it.only('adds', () => {\n    expect(1 + 1).toBe(2);\n  });\n});\n",
+             "focuses the tests", "a new it.only stops the commit"),
+            ("src/calc.py", "import os  # noqa\n", "silences a check without naming the rule", "a bare # noqa stops the commit"),
+            ("src/view.ts", "// @ts-ignore\nconst x: number = 'a';\n", "silences a check without naming the rule", "a new @ts-ignore stops the commit"),
+            ("src/count.test.js", "let n = 0;\n++ n;\nit .only('counts', () => {\n  expect(n).toBe(1);\n});\n",
+             "focuses the tests", "an added line that starts with ++ is not read as a file header"),
+        ]
+        for path, text, said, name in shortcuts:
+            full = os.path.join(repo, path)
+            before = open(full).read() if os.path.isfile(full) else None
+            write(path, text)
+            code, out = try_commit([path], "test(calc): shortcut")
+            report(code != 0 and "test_shortcuts" in out and said in out and "INSURANCE_ALLOW_TEST_SHORTCUTS" in out,
+                   "planted fault: test_shortcuts: " + name, out)
+            if before is None:
+                os.unlink(full)
+            else:
+                write(path, before)
+        notes = [
+            ("src/calc.py", "import os  # noqa: F401\n", "silences a named rule", "a named # noqa: F401 is a note, not a stop"),
+            ("tests/test_calc.py", "def test_add():\n    assert 1 + 1 == 2\n\n\ndef test_sub():\n    pass\n",
+             "1 assertion fewer", "a removed assertion is a note, not a stop"),
+            ("tests/test_calc.py", "import sys\nimport pytest\n\n\ndef test_add():\n    if sys.platform == 'win32':\n        pytest.skip('posix only')\n"
+             "    assert 1 + 1 == 2\n\n\ndef test_sub():\n    assert 2 - 1 == 1\n", "skips a test under a condition",
+             "a conditional pytest.skip( is a note, not a stop"),
+        ]
+        for path, text, said, name in notes:
+            before = open(os.path.join(repo, path)).read()
+            write(path, text)
+            git("add", path)
+            code, out = run(["bash", os.path.join(repo, ".agent-brakes/insurance/gates/pre-commit.sh")], repo, env)
+            git("reset", "-q")
+            report(code == 0 and said in out and "note:" in out, "test_shortcuts: " + name, out)
+            write(path, before)
+        # A .gitattributes that marks test files as binary does not hide what is staged in them.
+        write(".gitattributes", "*.js -diff\n")
+        git("add", ".gitattributes")
+        git("commit", "-q", "--no-verify", "-m", "chore: attributes")
+        write("src/calc.test.js", "describe('calc', () => {\n  it.only('adds', () => {\n    expect(1 + 1).toBe(2);\n  });\n});\n")
+        code, out = try_commit(["src/calc.test.js"], "test(calc): shortcut")
+        report(code != 0 and "focuses the tests" in out, "planted fault: test_shortcuts: a -diff attribute does not hide a new it.only", out)
+        os.unlink(os.path.join(repo, "src/calc.test.js"))
+        # A person can let one commit through on purpose; a skip that is only moved inside the file is not a new one.
+        write("tests/test_calc.py", "import pytest\n\n\n" "@pytest.mark.skip\ndef test_add():\n    assert 1 + 1 == 2\n\n\ndef test_sub():\n    assert 2 - 1 == 1\n")
+        git("add", "tests/test_calc.py")
+        code, out = run(["git", "commit", "-q", "-m", "test(calc): skip add for now"], repo, dict(env, INSURANCE_ALLOW_TEST_SHORTCUTS="1"))
+        report(code == 0 and "let through on purpose" in out, "test_shortcuts: INSURANCE_ALLOW_TEST_SHORTCUTS=1 lets a person's commit through", out)
+        write("tests/test_calc.py", "import pytest\n\n\ndef test_sub():\n    assert 2 - 1 == 1\n\n\n" "@pytest.mark.skip\ndef test_add():\n    assert 1 + 1 == 2\n")
+        code, out = try_commit(["tests/test_calc.py"], "test(calc): reorder")
+        report(code == 0, "test_shortcuts: a skip moved inside the file is not a new skip", out)
+        set_step("test_shortcuts", enabled=False)
+        write("src/calc.py", "import os  # noqa\n")
+        code, out = try_commit(["src/calc.py"], "fix(calc): quiet")
+        report(code == 0 and "test_shortcuts" in out.split("turned off in the settings:")[-1],
+               "test_shortcuts: the step can be turned off in the settings", out)
+        set_step("test_shortcuts", enabled=True)
+
         # 3a. Quiet output: a passing commit prints one line, a stopped one prints everything, as in full output.
         def set_output(mode):
             path = os.path.join(repo, "insurance.config.json")
@@ -316,7 +381,7 @@ def main():
         journal_path = os.path.join(repo, ".git", "insurance-stops.tsv")
         journal = open(journal_path).read() if os.path.isfile(journal_path) else ""
         names = {line.split("\t")[1] for line in journal.splitlines() if line.count("\t") >= 4}
-        wanted = {"secret_scan", "message_secret", "message_format", "file_size", "lockfile"}
+        wanted = {"secret_scan", "message_secret", "message_format", "file_size", "lockfile", "test_shortcuts"}
         report(wanted <= names, "the stop journal recorded the stops with their step names", "found: %s" % sorted(names))
 
         # 5. Documentation only passes; a step with nothing to check says so.

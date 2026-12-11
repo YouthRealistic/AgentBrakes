@@ -13,6 +13,7 @@ catch now and expensive later. It installs into any git repository with one comm
 | A key, token or password lands in a file, or in the text of a commit message (history keeps both forever) | `secret_scan` |
 | The commit message ignores the agreed format `type(area): summary` | `commit_message` |
 | A file grows without limit: new code files over the ceiling, big files getting bigger | `file_size` |
+| A test made to "pass" the cheap way: a new `.skip` or `.only`, a test switched off with `@pytest.mark.skip` or `xit`, a check silenced with a bare `# noqa` or `@ts-ignore` (removed assertions and named suppressions are reported, not stopped) | `test_shortcuts` |
 | The npm lockfile drifts from the manifest or is built with the wrong Node, and CI fails later | `lockfile` |
 | The disk is nearly full and every command is about to fail at once (warns only) | `disk_space` |
 | The gates of one working copy silently do not run in another (`git worktree`) | worktree gate |
@@ -61,6 +62,8 @@ falls back to the defaults in `.agent-brakes/insurance/insurance.config.json`.
 | `lockfile.node_version_file` | e.g. `.nvmrc`; empty means "do not compare the Node version" |
 | `file_size.max_lines` | ceiling for one code file (default 800) |
 | `file_size.code_paths` / `exempt_paths` | regular expressions: which paths count as code, which are exempt |
+| `test_shortcuts.block` / `warn` | which kinds stop the commit and which are only reported (see below); a kind in neither list is not looked at |
+| `test_shortcuts.test_paths` / `code_paths` / `exempt_paths` | regular expressions: which files are tests, which are code, which are left alone |
 | `commit_message.types` | allowed types (default feat, fix, docs, chore, refactor, test) |
 | `commit_message.areas` | allowed areas; empty list means any letters, digits, `_ / + -` |
 | `commit_message.require_area` | `true`: the form `type(area): summary` is required |
@@ -125,11 +128,42 @@ would stop every commit that touches it. The baseline lists the findings that al
   terminal, so do not rely on it alone. Read every change of the baseline file in review, and keep the file and the key on the
   agent guard's list of files it asks about (the default settings do).
 
+## Test shortcuts
+
+An agent told "make the tests pass" sometimes takes the cheap way: it skips the failing test, focuses on one test so
+the rest never run, deletes the failing assertion, or silences the type checker. The `test_shortcuts` step reads the
+staged diff and counts, file by file, how many such marks the commit adds and how many it takes away. A line moved
+inside a file is not a change.
+
+| Kind | Default | What counts |
+|---|---|---|
+| `focus` | stop | `.only(`, `fit(`, `fdescribe(`, RSpec `focus: true`, in a test file |
+| `skip` | stop | a test switched off for good, in a test file: `it.skip("...")`, `xit(`, `@pytest.mark.skip`, `@unittest.skip`, `@Disabled`, `@Ignore`, a Ruby `skip` with no condition |
+| `blanket_suppress` | stop | a suppression that names no rule, in any code file: `@ts-ignore`, `@ts-nocheck`, a bare `# noqa`, a bare `# type: ignore`, a bare `eslint-disable`, `# pylint: disable=all` |
+| `conditional_skip` | note | a skip under a condition, mostly a platform check: `pytest.skip(`, `self.skipTest(`, Go `t.Skip(`, `skip "..." unless ...` (`@pytest.mark.skipif` is not counted) |
+| `named_suppress` | note | a suppression that names its rule: `# noqa: E402`, `# type: ignore[attr-defined]`, `eslint-disable-next-line no-console`, `@ts-expect-error` |
+| `removed_asserts` | note | a test file with fewer assertions than before |
+| `deleted_test_file` | note | a test file deleted |
+| `expected_failure` | note | `@pytest.mark.xfail`, `@unittest.expectedFailure`, `test.failing(`, RSpec `pending` |
+| `coverage` | note | `# pragma: no cover`, `istanbul ignore`, `c8 ignore` |
+
+When you mean it, let one commit through from your own terminal:
+`INSURANCE_ALLOW_TEST_SHORTCUTS=1 git commit ...`. The agent guard refuses that variable to the agent
+(`AG-BYPASS-GATE-ENV`), so the agent cannot let its own skip through.
+
+Measured on real history: on the last 3 000 commits of Homebrew (Ruby and RSpec), the step would have stopped 6
+(0.2%); three of them were real new skips, three were the word `skip` inside test data of Homebrew's own package
+language. On this repository's own 169 commits it stopped none.
+
+What it cannot see: a test rewritten to assert less (`assert result` instead of `assert result == 42`), a test made to
+pass with a hard-coded answer, a test that a condition never runs, a skip hidden in a helper or a config file
+(`testPathIgnorePatterns`, `addopts = -k "not slow"`). It is a net for the plain shortcuts, not a judge of test quality.
+
 ## Where things are
 
 - `gates/`: `pre-commit.sh` (thin entry), `base.sh` (the stop journal), `common.sh` (shared part),
   `commit-msg.sh`, `worktree_gate.sh` (worktree gate with its own self-test), `hook-shim.sh` (the hook file).
-- `checks/`: `secret_scan.py` with `secret_rules.py`, `commit_message.py`, `file_size_ratchet.py`, `lockfile.sh`, `disk_space.sh`,
+- `checks/`: `secret_scan.py` with `secret_rules.py`, `commit_message.py`, `file_size_ratchet.py`, `test_shortcuts.py`, `lockfile.sh`, `disk_space.sh`,
   `run_command_step.py`, `insurance_config.py`.
 - The journal: `insurance-stops.tsv` inside the git folder (never committed). Read it with
   `cut -f2 "$(git rev-parse --git-common-dir)/insurance-stops.tsv" | sort | uniq -c`.

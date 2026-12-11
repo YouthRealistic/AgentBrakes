@@ -52,8 +52,14 @@ The rest of the list:
   down yet passes. A command assembled in variables (`x=rm; $x -rf ~`), `eval` of text built at run time, an alias, or
   a decoder it does not know (`gzip -d | sh`, `rev | sh`) is not followed. The textbook form, `base64 -d | sh`, is asked
   about, but that is a courtesy for the obvious case, not a defence: there are endless ways to hide a command.
+- **A test weakened in a way that does not look like a shortcut.** The `test_shortcuts` gate stops a new `.only`, a
+  new skip and a bare suppression, and reports removed assertions. It cannot tell a test rewritten to assert less
+  (`assert result` instead of `assert result == 42`), a hard-coded answer that makes a test pass, a condition that
+  never runs the test, or a skip moved into a helper or a test config file. Review what a change does to the tests,
+  not only whether they pass.
 - **What a script does once it runs.** `python3 clean.py`, `make clean`, an npm script: the guard sees the command
-  line, not the file. The same for an archive: unpacking one into the project root passes, whatever is inside it;
+  line, not the file. `npm run db:reset` passes even when the script behind it is `prisma migrate reset --force`; only
+  the tool named on the command line itself is asked about. The same for an archive: unpacking one into the project root passes, whatever is inside it;
   only the folder it is unpacked into is looked at.
 - **Rare spellings of a command handed to another shell.** The guard reads `bash -c`, `cmd /c`, `pwsh -Command` and
   their common spellings three levels deep; a command nested deeper is asked about, not read. It does not know every

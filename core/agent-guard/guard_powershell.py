@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 
+import guard_data
 from guard_checks import SECRET_VAR
 from guard_files import classify_read, classify_write
 from guard_parse import fold, gpath, shell_scripts
@@ -572,6 +573,12 @@ class Reader:
                     words_now = [self.certain_value(w) for w in rest]
                     first = re.sub(r"\.(cmd|bat|ps1)$", "", program)
                     self.g.check_bash(" ".join(shlex.quote(w) for w in [first] + words_now), self.here)
+                elif guard_data.is_data_tool(re.sub(r"\.(cmd|bat|ps1)$", "", program), [w.replace(LIST, ",") for w in rest]):
+                    # `npx prisma migrate reset`, `fly apps destroy`, `python manage.py flush`: the same check as in Bash,
+                    # on the words PowerShell would pass to the program.
+                    line = " ".join(shlex.quote(w.replace(LIST, ",").replace("\x01", ""))
+                                    for w in [re.sub(r"\.(cmd|bat|ps1)$", "", program)] + rest)
+                    self.g.check_bash(line, self.here)
                 elif name in REMOVE:
                     self.g.safely(self.check_remove, name, rest, piped_from)
                 elif name in READ:

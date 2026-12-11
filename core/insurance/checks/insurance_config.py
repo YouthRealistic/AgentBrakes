@@ -80,7 +80,7 @@ def step(config, name):
     return config.get("steps", {}).get(name, {})
 
 
-STEP_ORDER = ["disk_space", "secret_scan", "lockfile", "file_size", "commit_message", "types", "lint", "tests"]
+STEP_ORDER = ["disk_space", "secret_scan", "lockfile", "file_size", "test_shortcuts", "commit_message", "types", "lint", "tests"]
 
 
 def main(argv):

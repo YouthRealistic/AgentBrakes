@@ -34,6 +34,21 @@
         "^\\.agent-(brakes|core)/"
       ]
     },
+    "test_shortcuts": {
+      "enabled": true,
+      "test_paths": [
+        "(^|/)(tests?|__tests__|spec|specs)/",
+        "\\.(test|spec)\\.[cm]?[jt]sx?$",
+        "(^|/)test_[^/]*\\.py$",
+        "_test\\.(py|go|rb)$",
+        "_spec\\.rb$",
+        "(^|/)[^/]*Tests?\\.(java|kt|cs|swift)$"
+      ],
+      "code_paths": ["\\.(py|js|jsx|ts|tsx|mjs|cjs|mts|cts|go|rb|java|kt|rs|swift|php|cs|vue|svelte)$"],
+      "exempt_paths": ["^\\.agent-(brakes|core)/", "(^|/)(vendor|node_modules|third_party)/"],
+      "block": ["focus", "skip", "blanket_suppress"],
+      "warn": ["conditional_skip", "named_suppress", "removed_asserts", "deleted_test_file", "expected_failure", "coverage"]
+    },
     "commit_message": {
       "enabled": true,
       "types": ["feat", "fix", "docs", "chore", "refactor", "test"],

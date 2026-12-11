@@ -55,6 +55,8 @@ RULES = {
     # --- databases, clouds, containers (ask) ---------------------------------------------------
     "AG-SQL-DESTRUCTIVE": ("ask", "sql", "destructive SQL from the command line"),
     "AG-CLOUD-DESTRUCTIVE": ("ask", "cloud", "deletes cloud or container resources"),
+    "AG-DB-RESET": ("ask", "sql", "an ORM or database tool resets, empties or overwrites a database (prisma migrate reset, supabase db reset, rails db:drop, manage.py flush, heroku pg:reset)"),
+    "AG-CLOUD-DELETE": ("ask", "cloud", "deletes a hosted app, project, database, volume or deployment (fly apps destroy, vercel remove, railway down, supabase projects delete)"),
     # --- the checks themselves -----------------------------------------------------------------
     "AG-SELF-GIT-HOOKS": ("deny", "self-protection", "writes into .git/hooks"),
     "AG-SELF-GIT-CONFIG": ("deny", "self-protection", "writes .git/config"),

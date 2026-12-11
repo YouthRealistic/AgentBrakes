@@ -33,6 +33,8 @@ on secret_scan && step secret_scan "${PY[@]}" -B "$PKG/checks/secret_scan.py"
 on lockfile && step lockfile bash "$PKG/checks/lockfile.sh"
 # 3. File size ratchet.
 on file_size && step file_size "${PY[@]}" -B "$PKG/checks/file_size_ratchet.py"
+# 3b. Tests switched off or checks silenced in the staged diff (`.only`, a new skip, a bare `# noqa`).
+on test_shortcuts && step test_shortcuts "${PY[@]}" -B "$PKG/checks/test_shortcuts.py"
 # 4. Your own commands: type check, linter, tests (off by default).
 # On Windows a command step runs its command under bash, and it must be THIS bash, by its full path: a `bash` looked
 # up on the PATH could be a file that a folder of the repository offers (a pulled branch can bring one). Whatever the
@@ -47,7 +49,7 @@ for NAME in types lint tests; do
 done
 
 OFF=""
-for NAME in disk_space secret_scan lockfile file_size types lint tests; do
+for NAME in disk_space secret_scan lockfile file_size test_shortcuts types lint tests; do
   on "$NAME" || OFF="$OFF $NAME"
 done
 [ -z "$OFF" ] || echo "· [insurance] turned off in the settings:$OFF"

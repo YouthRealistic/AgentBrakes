@@ -4,12 +4,12 @@ that approve the gates, and the variables that replace the settings of the commi
 Each function takes the guard object `g` and a parsed segment (or the whole walk) and adds findings with
 `g.add(rule, detail)`. Nothing here runs a command. Standard library only.
 """
-import fnmatch
 import glob
 import os
 import re
 
 from guard_parse import INSTALL_FOLDERS, SHELLS, command_name, is_remote_rsync_place, fold, gpath, is_git, segments, strip_wrappers, to_fs, to_guard, words
+from guard_files import fits  # fnmatch that survives a pattern Python cannot compile
 
 # Commands that only read, print or move a file: a mention of a script or a flag in their words is not a run.
 NOT_RUNNING = ("grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more", "head", "tail", "nl", "tac", "bat", "wc",
@@ -60,7 +60,7 @@ def scan_script_by_path(g, token, base, computed=True):
     if re.search(r"[*?\[]", token):
         name = gpath.basename(token)
         folder = fold(gpath.dirname(token))
-        if fnmatch.fnmatchcase("secret_scan.py", name) and (not folder or "insurance" in folder or "checks" in folder
+        if fits("secret_scan.py", name) and (not folder or "insurance" in folder or "checks" in folder
                                                             or any(name in folder for name in INSTALL_FOLDERS)
                                                             or folder in (".", "..")):
             return True
@@ -118,10 +118,10 @@ def installer_path(g, token, base):
 
 def installer_glob(token):
     """A glob that could match one of the installers (`core/*/install.sh`, `core/inst*.sh`)."""
-    if not re.search(r"[*?\[]", token) or not fnmatch.fnmatchcase("install.sh", gpath.basename(token)):
+    if not re.search(r"[*?\[]", token) or not fits("install.sh", gpath.basename(token)):
         return False
     pattern = "*/" + token.lstrip("./").lstrip("/")
-    return any(fnmatch.fnmatchcase("/" + tail.lstrip("/"), pattern) or fnmatch.fnmatchcase("/" + tail.lstrip("/"), token)
+    return any(fits("/" + tail.lstrip("/"), pattern) or fits("/" + tail.lstrip("/"), token)
                for tail in ("core/install.sh", "core/insurance/install.sh",
                             ".agent-brakes/insurance/install.sh", ".agent-core/insurance/install.sh"))
 
@@ -155,7 +155,7 @@ def copy_findings(g, core, base):
         if installer_path(g, token, base) or installer_glob(token):
             return "the installer copied, linked or moved to another name"
         if gpath.basename(token) in ("secret_scan.py", "secret_scan") or (
-                re.search(r"[*?\[]", token) and fnmatch.fnmatchcase("secret_scan.py", gpath.basename(token))
+                re.search(r"[*?\[]", token) and fits("secret_scan.py", gpath.basename(token))
                 and ("checks" in token or "insurance" in token)):
             return "the secret scan copied, linked or moved to another name"
         if gpath.basename(core[0]) in ("rsync", "scp") and is_remote_rsync_place(token):

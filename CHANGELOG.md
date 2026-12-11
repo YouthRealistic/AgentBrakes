@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.4.0
+
+- New commit gate step `test_shortcuts`: it reads the staged diff and stops a commit that adds a new `.only` / `fit(`,
+  a test switched off for good (`it.skip("...")`, `xit(`, `@pytest.mark.skip`, `@unittest.skip`, a Ruby `skip`) or a
+  suppression that names no rule (`@ts-ignore`, `@ts-nocheck`, a bare `# noqa`, a bare `# type: ignore`, a bare
+  `eslint-disable`). Removed assertions, a deleted test file, a skip under a condition, a named suppression
+  (`# noqa: E402`, `@ts-expect-error`) and `xfail` are reported, not stopped. On by default; what stops and what is
+  reported is set in `steps.test_shortcuts`. A person lets one commit through with `INSURANCE_ALLOW_TEST_SHORTCUTS=1`;
+  the agent guard refuses that variable to the agent. On the last 3 000 commits of Homebrew it would have stopped 6.
+- Database and hosting tools: two new questions to you (`ask`, never a refusal). `AG-DB-RESET`: an ORM or database
+  tool that resets, empties or overwrites a database (`prisma migrate reset`, `prisma db push --force-reset` or
+  `--accept-data-loss`, `supabase db reset` with the word REMOTE in the question when it is, `drizzle-kit push --force`,
+  `heroku pg:reset`, `rails db:drop`, `manage.py flush`, and the agent setting Prisma's own consent variable for a
+  dangerous AI action). `AG-CLOUD-DELETE`: the deletion of a hosted app, project, database, volume or deployment
+  (`fly apps destroy`, `vercel remove`, `vercel env rm`, `heroku apps:destroy`, `railway down`, `supabase projects
+  delete`, `wrangler d1 delete`, `neon projects delete`, `netlify sites:delete`...). Read through `npx` (also `npx -c "..."`),
+  `pnpm`, `yarn` and `bun` (also `run`), `bunx`, `npm exec`, `bundle exec`, `uv run`, `poetry run`, `pipenv run` and
+  `python -m django`, in Bash and PowerShell. The forms were checked against each tool's documentation;
+  the everyday commands (`prisma migrate dev`, `supabase db diff`, `drizzle-kit generate`, `fly deploy`) pass.
+  `prisma db execute` and `wrangler d1 execute` are read like a database client for destructive SQL.
+- History scan: `python3 guard_cli.py scan-history` (or `scan_history.py` from a downloaded copy, before any install)
+  runs every tool call recorded in your local Claude Code session logs through the guard's checks and prints what it
+  would have stopped or asked about: per rule, per month, per project. Numbers only by default; project names are
+  hidden and command text appears only with `--show-commands`, secrets masked. It changes no file and sends nothing.
+  It counts where the guard would have stepped in, not agent mistakes.
+- Fixed: a pattern Python cannot compile, such as the reversed range in `s.count("[z-a]")` inside a one-line script,
+  made the check fail and the guard ask about a harmless command (`AG-ERROR-INTERNAL`). The history scan found it:
+  on one long history it was a third of all questions. Such a pattern is now read with each bracket as any one
+  character, which can only make a dangerous match more likely, never less.
+
+- After a security review: `test_shortcuts` reads the diff as text with no textconv (a `.gitattributes` cannot hide a
+  test file), an added line that starts with `++` is no longer read as a file header, and `it .only(`, `it["only"](` and
+  `@any.mark.skip` count. The database rules read every command of an `npx -c` line, the `--call=` and `-cVALUE` forms,
+  and the options of `uv run`, `poetry run`, `bundle exec`, `pipenv`, `bun` and `bunx` that take a value (`-g` stays a plain flag for npm and npx).
+- Bench: 1058 samples (633 to stop, 425 to pass). `docs/COMPARE.md` says plainly that its table was measured on the
+  958 samples of 6 December.
+
 ## 1.3.1
 
 - After an outside review: when the agent runs an installer with `--approve`, the question now says plainly that it

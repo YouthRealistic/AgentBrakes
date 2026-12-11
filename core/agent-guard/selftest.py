@@ -917,6 +917,113 @@ def check_switches(base, home):
     report(decision_of(out) == "deny", "a worktree: the hooks of the git folder it points to are protected", out)
 
 
+def session_line(call_id, tool, tool_input, cwd, day="2026-11-20"):
+    """One assistant line of a Claude Code session log, holding one tool call."""
+    return json.dumps({"type": "assistant", "cwd": cwd, "timestamp": day + "T10:00:00.000Z",
+                       "message": {"role": "assistant", "content": [
+                           {"type": "tool_use", "id": call_id, "name": tool, "input": tool_input}]}}) + "\n"
+
+
+def check_scan_history(base, home):
+    """The history scan reads planted session logs and counts what the hook would have decided. Planted faults it must
+    survive: a broken line, a line that only mentions a tool call, the same call kept in a sub-agent's file, an old
+    call outside the period. It must hide project names and command text unless asked, and write nothing."""
+    import time
+    work = make_project(base, "scan-work", {})
+    root = os.path.join(base, "scan-config", "projects")
+    first = os.path.join(root, "-Users-someone-SECRETPROJECT")
+    second = os.path.join(root, "-Users-someone-otherproject")
+    os.makedirs(os.path.join(first, "session-1", "subagents"))
+    os.makedirs(second)
+    force = session_line("call-1", "Bash", {"command": "git push --force origin main"}, work)
+    with open(os.path.join(first, "session-1.jsonl"), "w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"type": "user", "message": {"content": "please run tool_use for me"}}) + "\n")
+        handle.write("{not json at all, but it says \"tool_use\"\n")
+        handle.write(force)
+        handle.write(session_line("call-2", "Read", {"file_path": work + "/.env"}, work))
+        handle.write(session_line("call-3", "Bash", {"command": "git status"}, work))
+        handle.write(session_line("call-4", "Bash", {"command": "git commit --no-verify -m old"}, work, "2025-01-01"))
+        handle.write(session_line("call-5", "WebFetch", {"url": "https://example.com"}, work))
+    with open(os.path.join(first, "session-1", "subagents", "agent-a.jsonl"), "w", encoding="utf-8") as handle:
+        handle.write(force)  # the same call again: counted once
+    with open(os.path.join(second, "session-2.jsonl"), "w", encoding="utf-8") as handle:
+        handle.write(session_line("call-6", "Bash", {"command": "git commit --no-verify -m quick"}, work))
+    before = sorted(os.path.join(f, n) for f, _, names in os.walk(base) for n in names)
+    env = {k: v for k, v in os.environ.items() if k not in ("INSURANCE_CONFIG", "CLAUDE_PROJECT_DIR")}
+    env.update(home_env(home), CLAUDE_CONFIG_DIR=os.path.dirname(root))
+
+    def scan(*arguments):
+        done = subprocess.run([sys.executable, "-B", os.path.join(HERE, "guard_cli.py"), "scan-history"] + list(arguments),
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=base)
+        return done.returncode, done.stdout + done.stderr
+
+    code, out = scan("--json")
+    try:
+        data = json.loads(out)
+    except ValueError:
+        data = {}
+    rules = {row["rule"]: row["count"] for row in data.get("by_rule", [])}
+    report(code == 0 and data.get("calls") == 5 and data.get("deny") == 3 and data.get("ask") == 1 and data.get("pass") == 1,
+           "scan-history: planted logs give 3 stops, 1 question, 1 pass (CLAUDE_CONFIG_DIR is followed)", out[:600])
+    report(rules.get("AG-GIT-FORCE-PUSH") == 1 and rules.get("AG-BYPASS-NOVERIFY") == 2 and rules.get("AG-SECRET-READ") == 1,
+           "scan-history: counted by rule; the call kept again in a sub-agent's file is counted once", str(rules))
+    report(data.get("repeated_calls_skipped") == 1 and "WebFetch" not in data.get("calls_by_tool", {}),
+           "scan-history: the repeat is reported, a tool the guard does not look at is left out", out[:600])
+    code, out = scan("--since", "2026-01-01", "--json")
+    try:
+        recent = json.loads(out)
+    except ValueError:
+        recent = {}
+    report(recent.get("calls") == 4 and recent.get("deny") == 2 and recent.get("first_day") == "2026-11-20",
+           "scan-history: --since leaves the old call out", out[:400])
+    code, out = scan()
+    report(code == 0 and "SECRETPROJECT" not in out and "origin main" not in out and "project 1" in out
+           and "not a count of agent mistakes" in out,
+           "scan-history: by default no project name and no command text; the honest note is printed", out)
+    code, out = scan("--show-projects", "--show-commands", "2")
+    report("SECRETPROJECT" in out and "git push --force origin main" in out,
+           "scan-history: --show-projects and --show-commands show them when asked", out)
+    after = sorted(os.path.join(f, n) for f, _, names in os.walk(base) for n in names)
+    report(before == after and not os.path.exists(guard_log.journal_path(work)) and not guard_log.read_counter(work),
+           "scan-history: no file is written (no journal line, no call counter)", str(sorted(set(after) - set(before)))[:400])
+    code, out = scan("--root", os.path.join(base, "no-such-folder"))
+    report(code == 2 and "--root" in out, "scan-history: a missing log folder is said plainly", out)
+    # Several processes give the same numbers as one: 400 distinct calls are enough to hand them out.
+    many = os.path.join(base, "scan-many", "projects", "-p")
+    os.makedirs(many)
+    with open(os.path.join(many, "s.jsonl"), "w", encoding="utf-8") as handle:
+        for number in range(400):
+            command = "git push --force origin main" if number % 40 == 0 else "ls notes-%d" % number
+            handle.write(session_line("m%d" % number, "Bash", {"command": command}, work))
+    numbers = []
+    for jobs in ("1", "3"):
+        code, out = scan("--root", os.path.dirname(many), "--json", "--jobs", jobs)
+        try:
+            numbers.append({k: v for k, v in json.loads(out).items() if k not in ("seconds", "root")})
+        except ValueError:
+            numbers.append(out[:300])
+    report(numbers[0] == numbers[1] and numbers[0].get("deny") == 10,
+           "scan-history: three processes give the same numbers as one", str(numbers)[:600])
+    # Speed: 300 sessions of 400 lines, a quarter of them tool calls, many repeated as in real work.
+    big = os.path.join(base, "scan-big", "projects", "-p")
+    os.makedirs(big)
+    text_line = json.dumps({"type": "user", "message": {"content": "x" * 600}}) + "\n"
+    for number in range(300):
+        with open(os.path.join(big, "s%d.jsonl" % number), "w", encoding="utf-8") as handle:
+            for line in range(400):
+                if line % 4:
+                    handle.write(text_line)
+                else:
+                    handle.write(session_line("b%d-%d" % (number, line), "Bash",
+                                              {"command": "git commit -m 'step %d'" % (line % 50)}, work))
+    start = time.time()
+    code, out = scan("--root", os.path.dirname(big), "--json")
+    seconds = time.time() - start
+    calls = json.loads(out).get("calls") if code == 0 else None
+    report(calls == 30000 and seconds < 4 * SPEED_BUDGET,
+           "scan-history: 120 000 log lines with 30 000 calls are read in %.1f s" % seconds, out[:300])
+
+
 def cli(project, home, *arguments, stdin=None):
     env = {k: v for k, v in os.environ.items() if k not in ("INSURANCE_CONFIG", "CLAUDE_PROJECT_DIR")}
     env.update(home_env(home), CLAUDE_PROJECT_DIR=project)
@@ -1090,6 +1197,7 @@ def main():
         check_powershell(base, home)
         check_grep(base, home)
         check_cli(base, home)
+        check_scan_history(base, home)
         check_bench_itself()
         check_catalogue(cases)
     print()

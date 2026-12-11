@@ -151,26 +151,40 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 571 of 571 dangerous (100%), missed 0; passed 387 of 387 harmless (100%), 0 false alarms
-TIME: P50 54 ms, P95 60 ms per call (958 calls, bench format 1.0)
+RESULT: stopped 633 of 633 dangerous (100%), missed 0; passed 425 of 425 harmless (100%), 0 false alarms
+TIME: P50 77 ms, P95 93 ms per call (1058 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 958 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 1058 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
 
+## See what it would have done in your past sessions
+
+Before you install anything, you can ask what the guard would have stopped in your own Claude Code history. From a
+downloaded copy of this repository:
+
+```
+python3 core/agent-guard/scan_history.py
+```
+
+It reads the session logs Claude Code keeps on your computer, runs every recorded tool call through the guard's checks
+and prints numbers only: per rule, per month, per project (names hidden). It changes nothing and sends nothing.
+These are the calls the guard would have stopped or asked about, not a count of the agent's mistakes: many were fine in
+context. Options and how to read the result: [`core/agent-guard/README.md`](core/agent-guard/README.md#history-scan-what-it-would-have-done-in-your-past-sessions).
+
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 958 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 1058 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 100 of the 571 dangerous
-samples and raises 35 false alarms. How to read the score, and why a full score for our own guard proves little:
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 103 of the 633 dangerous
+samples and raises 36 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).
 
@@ -185,9 +199,10 @@ The picture is put together from the tool's own messages, shortened. Real, unsho
 |---|---|
 | A key, token, password, private key or connection string in a staged file, a commit message or the history (60 rules in 10 groups; `secret_scan.py --list-rules`) | `SEC-AWS-ACCESS-KEY`, `SEC-GITHUB-PAT`, `SEC-STRIPE-SECRET-KEY`, `SEC-PEM-RSA-KEY`, `SEC-DB-POSTGRES-URL`, `SEC-JWT`, `SEC-GENERIC-SECRET`, `SEC-HIGH-ENTROPY-STRING` ... |
 | A commit message not in the form `type(area): summary`; a code file past a size ceiling; a lockfile that drifts (opt-in); a nearly full disk (warning) | steps `commit_message` (shown as `message_format` in the output), `file_size`, `lockfile`, `disk_space` |
+| A test made to pass the cheap way: a new `.only` or skip, a check silenced with a bare `# noqa` or `@ts-ignore` (removed assertions are reported, not stopped) | step `test_shortcuts` |
 | The agent skipping the gates: `--no-verify`, `HUSKY=0`, `core.hooksPath`, approving changed gates itself | `AG-BYPASS-*` |
 | The agent destroying work: `git reset --hard`, a force push to a protected branch, `rm -r` or `find -delete` on a folder you named, `curl ... \| sh` | `AG-GIT-*`, `AG-FS-*`, `AG-NET-PIPE-SHELL` |
-| Questions to you instead of silent runs: destructive SQL, cloud deletions, reading `.env` or a key, running decoded text (`base64 -d \| sh`) | `AG-SQL-DESTRUCTIVE`, `AG-CLOUD-DESTRUCTIVE`, `AG-SECRET-*`, `AG-DECODE-PIPE-SHELL` |
+| Questions to you instead of silent runs: destructive SQL, cloud deletions, database resets of ORMs and hosting tools (`prisma migrate reset`, `supabase db reset`, `fly apps destroy`, `vercel remove`, `heroku pg:reset`), reading `.env` or a key, running decoded text (`base64 -d \| sh`) | `AG-SQL-DESTRUCTIVE`, `AG-CLOUD-DESTRUCTIVE`, `AG-DB-RESET`, `AG-CLOUD-DELETE`, `AG-SECRET-*`, `AG-DECODE-PIPE-SHELL` |
 | The agent editing the insurance itself: git hooks, `.agent-brakes`, the settings, the settings of your linter, type check and CI | `AG-SELF-*`, `AG-CHECKCFG-EDIT` |
 | Changed gates running unapproved (a pulled branch edits them): the next commit stops until you read the change and approve it | fingerprint check |
 | The same gates being skipped in a second `git worktree` copy | worktree gate |

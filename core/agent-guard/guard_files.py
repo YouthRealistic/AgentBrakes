@@ -60,7 +60,7 @@ def pattern_matches(pattern, path, rels, home):
         return bool(glob_regex(pattern).match(low))
     if "/" in pattern:
         return any(glob_regex(pattern).match(rel) for rel in rels)
-    return fnmatch.fnmatchcase(gpath.basename(low), fold(pattern))
+    return fits(gpath.basename(low), fold(pattern))
 
 
 def relative_paths(g, path):
@@ -215,12 +215,29 @@ def classify_write(g, token, base):
     return findings
 
 
+def fits(name, pattern, wide=True):
+    """`fnmatch.fnmatchcase`, also for a pattern Python cannot compile. Python 3.9-3.11 fail on a reversed range such as
+    `[z-a]` (it turns up in ordinary code: `s.count("[z-a]")`), and that failure used to end the whole check with an
+    internal error, so a harmless command was put before a person. Such a pattern is read here with every bracket as
+    "any one character": a wider match than the shell's, never a narrower one. Where a wider match would let a call
+    through (the test for ordinary names), `wide=False` makes such a pattern match nothing instead."""
+    try:
+        return fnmatch.fnmatchcase(name, pattern)
+    except re.error:
+        if not wide:
+            return False
+        try:
+            return fnmatch.fnmatchcase(name, re.sub(r"\[!?\]?[^\]]*\]", "?", pattern))
+        except re.error:
+            return True
+
+
 def names_key(token):
     """Is this the baseline key by its file name? Also a shell pattern that the key's name fits (`insurance-base*`)."""
     name = fold(gpath.basename(str(token).rstrip("/")))
     if name == KEY_NAME:
         return True
-    return any(c in name for c in "*?[") and len(name.strip("*?")) >= 4 and fnmatch.fnmatchcase(KEY_NAME, name.replace("[^", "[!"))
+    return any(c in name for c in "*?[") and len(name.strip("*?")) >= 4 and fits(KEY_NAME, name.replace("[^", "[!"))
 
 
 def brace_variants(token, cap=64):
@@ -326,22 +343,22 @@ def classify_grep_glob(g, pattern):
         # A glob whose folder part can reach the git folder or a secret folder (`.git/*`, `a/.ssh/*.json`,
         # `**/.aws/credentials`) is aimed at it: each named folder is checked, at any depth, before the ordinary names.
         segments = [s for s in folder_part.split("/") if s.strip("*?")]
-        if any(fnmatch.fnmatchcase(".git", s) for s in segments) and fnmatch.fnmatchcase(KEY_NAME, name):
+        if any(fits(".git", s) for s in segments) and fits(KEY_NAME, name):
             return [("AG-SECRET-KEY-READ", KEY_NAME)]
         if segments and g.settings.get("protect_secrets_read", True):
             for folder, file_name in secret_folders(g):
-                if any(fnmatch.fnmatchcase(folder, s) for s in segments) and (
-                        not file_name.strip("*") or fnmatch.fnmatchcase(sample_of(file_name), name)):
+                if any(fits(folder, s) for s in segments) and (
+                        not file_name.strip("*") or fits(sample_of(file_name), name)):
                     return [("AG-SECRET-READ", "Grep glob %s" % pattern[:80])]
-        if any(fnmatch.fnmatchcase(fold(o.rsplit("/", 1)[-1]), name) for o in ORDINARY_NAMES):
+        if any(fits(fold(o.rsplit("/", 1)[-1]), name, wide=False) for o in ORDINARY_NAMES):
             continue  # a general filter: ordinary files fit its name too
-        if fnmatch.fnmatchcase(KEY_NAME, name):
+        if fits(KEY_NAME, name):
             return [("AG-SECRET-KEY-READ", KEY_NAME)]
         if not g.settings.get("protect_secrets_read", True):
             continue
         for sample in names:
             sample = fold(sample)
-            if fnmatch.fnmatchcase(sample, name) and not any(fnmatch.fnmatchcase(sample, a) for a in allow):
+            if fits(sample, name) and not any(fnmatch.fnmatchcase(sample, a) for a in allow):
                 return [("AG-SECRET-READ", "Grep glob %s" % pattern[:80])]
     return []
 

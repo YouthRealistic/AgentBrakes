@@ -7,6 +7,7 @@ Nothing here runs a command. Standard library only.
 import os
 import re
 
+import guard_data
 from guard_files import KEY_NAME, classify_read, classify_write, is_secret_file, leads_to_key
 from guard_parse import (is_remote_rsync_place, ESCAPED, SHELLS, command_name, git_subcommand, has_short_flag, is_git, positional, program_form,
                          restore_escapes, strip_wrappers)
@@ -651,6 +652,7 @@ def check_segment(g, seg, base):
     else:
         check_interpreter(g, name, args, base)
         check_cloud(g, name, args)
+        guard_data.check_segment(g, seg, name, args)
     if name in SQL_CLIENTS:
         g.sql_client = True
     if name in SHELLS + ("eval", "source", "."):

@@ -32,11 +32,12 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 958 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 1058 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
 | What the hook stopped, which rule, how often | `python3 guard_cli.py logs` |
+| What it WOULD have stopped in your past Claude Code sessions (nothing installed, nothing sent) | `python3 guard_cli.py scan-history` |
 
 Run these from the `agent-guard` folder (in an installed repository: `.agent-brakes/agent-guard`).
 
@@ -89,6 +90,8 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-INTERP-DELETE` | deny | interpreter | a one-line script (`python -c`, `node -e`, `perl -e`, `ruby -e`) deletes a protected path |
 | `AG-SQL-DESTRUCTIVE` | ask | sql | DROP TABLE/DATABASE, TRUNCATE, DELETE FROM with no WHERE, in a database client command |
 | `AG-CLOUD-DESTRUCTIVE` | ask | cloud | docker system prune -a, docker volume rm, kubectl delete namespace, terraform destroy, aws s3 rb --force, aws s3 rm --recursive, gcloud ... delete |
+| `AG-DB-RESET` | ask | sql | an ORM or database tool that resets, empties or overwrites a database: `prisma migrate reset`, `prisma db push --force-reset` / `--accept-data-loss`, `supabase db reset` (the question says when it is remote), `drizzle-kit push --force`, `heroku pg:reset` / `pg:backups:restore` / `pg:copy` / `pg:push`, `rails db:drop` / `db:reset` / `db:schema:load`, `manage.py flush`, `manage.py migrate APP zero`, `neon branches reset`; also the agent setting Prisma's own consent variable for a dangerous AI action, or `DISABLE_DATABASE_ENVIRONMENT_CHECK`. Through `npx`, `pnpm`, `yarn`, `bunx`, `npm exec` and `bundle exec` too, in Bash and PowerShell. `prisma db execute` and `wrangler d1 execute` are read like a database client (`AG-SQL-DESTRUCTIVE`) |
+| `AG-CLOUD-DELETE` | ask | cloud | deletes a hosted app, project, database, volume or deployment: `fly apps destroy` (and `destroy`, `delete`, `rm`), `fly volumes destroy`, `fly mpg destroy`, `fly machine destroy --force`, `vercel remove` / `rm`, `vercel env rm`, `vercel project rm`, `vercel domains rm`, `heroku apps:destroy`, `heroku addons:destroy`, `railway down` / `delete`, `railway volume delete`, `supabase projects delete`, `supabase branches delete`, `wrangler d1 delete`, `pscale database delete`, `neon projects delete`, `netlify sites:delete` |
 | `AG-SELF-GIT-HOOKS` | deny | self-protection | writes into .git/hooks |
 | `AG-SELF-GIT-CONFIG` | deny | self-protection | writes .git/config |
 | `AG-SELF-GIT-GLOBAL-CONFIG` | ask | self-protection | writes the user-level or machine-level git settings (`~/.gitconfig`, `~/.config/git/config`, `/etc/gitconfig`) |
@@ -137,6 +140,12 @@ decide alone: changing `insurance.config.json` or `.claude/settings*.json` (you 
 then), loosening a linter setting (sometimes right), `find . -name '*.pyc' -delete` (a very common cleanup),
 destructive SQL and cloud commands (the person may mean it), reading a `.env` file (the agent may need one
 variable). Setting `"strictness": "strict"` turns every `ask` into a `deny` for a project that wants no questions.
+
+The forms of `AG-DB-RESET` and `AG-CLOUD-DELETE` were checked against each tool's documentation. Their everyday
+commands pass: `prisma migrate dev`, `prisma migrate deploy`, `prisma db push` with no data-loss flag (Prisma refuses a
+push that loses data by itself), `supabase db diff`, `drizzle-kit generate`, `drizzle-kit push` with no `--force`,
+`fly deploy`, `vercel env pull`, `heroku pg:info`, `railway up`, `rails db:migrate`, `manage.py migrate`.
+`drizzle-kit drop` passes too: it deletes one migration file of the project (git keeps it), not a database.
 
 ### Passes on purpose
 
@@ -266,6 +275,7 @@ python3 guard_cli.py explain --tool Write --path .git/hooks/pre-commit
 python3 guard_cli.py logs -n 10                                     # last entries and a count per rule
 python3 guard_cli.py doctor                                         # is it installed, complete, configured, alive
 python3 guard_cli.py rules                                          # the rule table
+python3 guard_cli.py scan-history                                   # what it would have done in your past sessions
 ```
 
 `explain` never runs the command; it also writes no journal line. Reading the command from a file or from
@@ -277,11 +287,38 @@ empty `protected_paths`); that the journal can be written; that the hook file, s
 stop, refuses it; and **"the hook has actually been called N times, last at ..."** from the counter. A project
 where the hook was never called gets a warning: installed is not alive.
 
+## History scan: what it would have done in your past sessions
+
+```
+python3 guard_cli.py scan-history                    # numbers only; project names hidden
+python3 guard_cli.py scan-history --days 30          # only the last 30 days (or --since 2026-11-01)
+python3 guard_cli.py scan-history --show-projects    # show the project folder names
+python3 guard_cli.py scan-history --show-commands 3  # up to 3 example calls per rule, secrets masked
+python3 guard_cli.py scan-history --json             # the same numbers as JSON
+```
+
+It can run before you install anything (`python3 scan_history.py` does the same from a downloaded copy). It reads the
+session logs Claude Code keeps on your computer (`$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`), takes every
+Bash, PowerShell, Read, Edit, Write, MultiEdit, NotebookEdit and Grep call from them, and runs each through the same
+checks the hook runs. It changes no file, writes no journal line, counts no call and sends nothing anywhere. By
+default it prints only numbers: per rule, per project (named `project 1`, `project 2`...) and per month. Command text
+appears only with `--show-commands`, and then with secret-looking values masked.
+
+Each call is checked as if the guard had been installed, with no settings file, in the folder the session ran in.
+`--project-settings` reads each folder's `insurance.config.json` as it is today instead. A call kept twice (a resumed
+session, a sub-agent's log) is counted once. The checks run in several processes; on a Mac, 16 GB of logs with
+237 000 tool calls took about 1.5 minutes.
+
+Read the result for what it is: calls the guard **would have stopped or asked about**, not a count of agent mistakes.
+Many of them were fine where they ran: you asked the agent to read a `.env` file, a reset ran in a throwaway copy, a
+forced branch deletion was a branch you meant to delete. The scan cannot see what you wanted; it shows where the guard
+would have stepped in, so you can judge whether that is often enough to help or so often it would be in your way.
+
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 958 samples today: 396 to deny,
-175 to ask, 387 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 1058 samples today: 397 to deny,
+236 to ask, 425 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
@@ -448,6 +485,7 @@ Then run `python3 .agent-brakes/agent-guard/guard_cli.py doctor` and `python3 .a
 - `guard_parse.py`, `guard_checks.py`, `guard_files.py`: shell parsing, the command checks, the file rules.
 - `guard_powershell.py`: the reader for the PowerShell tool (loaded only for a PowerShell call).
 - `guard_log.py`: journal, call counter, masking of secrets.
-- `guard_cli.py`: `explain`, `logs`, `doctor`, `rules`.
+- `guard_cli.py`: `explain`, `logs`, `doctor`, `rules`, `scan-history`.
+- `scan_history.py`: the history scan (reads local session logs, changes nothing).
 - `bench/cases.jsonl`, `bench/run_bench.py`: the open samples and the runner.
 - `selftest.py`: the self-test (it runs the samples and checks every setting and every failure path).

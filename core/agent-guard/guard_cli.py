@@ -6,6 +6,7 @@
   python3 guard_cli.py logs [-n 20]             the last journal entries and a count per rule
   python3 guard_cli.py doctor                   is the hook installed, complete, configured, and really being called
   python3 guard_cli.py rules                    the rule table (Markdown)
+  python3 guard_cli.py scan-history             what the guard would have stopped in your past sessions (scan_history.py)
 
 `explain` reads the command from the argument, from standard input (`-`) or from a file (`--from-file`),
 so a dangerous sample never has to be typed into a shell. It runs the checks and runs nothing else; it writes
@@ -28,11 +29,12 @@ sys.dont_write_bytecode = True
 import guard_core  # noqa: E402
 import guard_log  # noqa: E402
 import guard_rules  # noqa: E402
+import scan_history  # noqa: E402
 from guard_files import FILE_TOOLS  # noqa: E402
 from guard_parse import INSTALL_FOLDERS, to_fs  # noqa: E402
 
 REQUIRED_FILES = ("agent_guard.py", "guard_core.py", "guard_parse.py", "guard_rules.py", "guard_checks.py",
-                  "guard_files.py", "guard_log.py", "guard_insurance.py")
+                  "guard_files.py", "guard_log.py", "guard_insurance.py", "guard_data.py")
 NEEDED_TOOLS = ("Bash",) + FILE_TOOLS
 KNOWN_KEYS = set(guard_core.DEFAULTS) | {"project_root"}
 
@@ -315,6 +317,9 @@ def main(argv=None):
     p = sub.add_parser("doctor", help="check that the hook is installed, complete and alive")
     p.add_argument("--no-probe", dest="probe", action="store_false", help="skip the planted stop through the hook file")
     sub.add_parser("rules", help="print the rule table")
+    p = sub.add_parser("scan-history", help="what the guard would have stopped or asked about in your past sessions "
+                                            "(reads local session logs only, changes nothing)")
+    scan_history.add_arguments(p)
     args = parser.parse_args(argv)
     if os.name == "nt":  # a redirected output on Windows is in the console code page, which has no check marks
         for stream in (sys.stdout, sys.stderr):
@@ -326,6 +331,8 @@ def main(argv=None):
         return logs(args)
     if args.action == "doctor":
         return doctor(args)
+    if args.action == "scan-history":
+        return scan_history.run_from_args(args)
     print(guard_rules.rules_table())
     return 0
 
