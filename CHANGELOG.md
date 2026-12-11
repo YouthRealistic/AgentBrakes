@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Numbers: the bench has 1102 samples (663 to stop, 439 to pass), 44 more than in 1.4.0; the guard stops 663 of 663
-  and passes 439 of 439. On one long real history (238 000 calls) the history scan now finds 451 stops and 1 222
+- Numbers: the bench has 1115 samples (676 to stop, 439 to pass), 57 more than in 1.4.0; the guard stops 676 of 676
+  and passes 439 of 439. On one long real history (238 000 calls) the history scan now finds 461 stops and 1 221
   questions where 1.4.0 found 550 and 2 211, with no new ones. The comparison table in `docs/COMPARE.md` was not
   measured again.
 - Fewer false questions from `AG-SELF-INSTALLER`, found by running the history scan on a long real history (it asked
@@ -14,7 +14,7 @@
   found that the first version let `( case $x in a) ;; esac | rm -rf src )` through). This reading applies only when
   every `case` on the line is the bare keyword: a quoted or escaped one (`"case"`, `ca''se`) is a plain command name,
   and then every word is read as a command, as before.
-- Fewer false stops from `AG-INTERP-DELETE` (104 on the same history, 22 after, all real deletions of files in
+- Fewer false stops from `AG-INTERP-DELETE` (104 on the same history, 34 after, all real deletions of files in
   protected folders). A one-line or here-document script counts as deleting only when its code deletes: a delete
   call or `rm -r` that only appears in text it carries (a block pasted into a file, a comment) is no longer a
   deletion. Text in quotes still counts when it can run: handed to a shell or back to the language (`os.system`,
@@ -34,6 +34,23 @@
   counts as deleting. A pattern with too many brace variants is also tried on the disk with every group put as `*`,
   so a link that leads to the key is found; a bracket with a POSIX class (`[[:alpha:]]`) is read as any one character,
   where the guard used to read it as a few plain characters.
+- After a third review: a shell call is found inside a longer name too (`create_subprocess_shell`, `posix_spawnp`);
+  the quote reader is trusted for JavaScript and Ruby only when nothing else can open text (a regex literal, a block
+  comment, `%q()`, `?'`, a here-document), and Perl one-liners other than a plain substitution count as deleting when
+  a delete word appears anywhere. The scan's `--force` inside `sh -c '...'` is no longer excused by a `git --force` on
+  the same line. A widened brace pattern also matches hidden names.
+- After a fourth review the delete check no longer guesses which calls could run a string: a Python script may
+  carry a delete word in its text only when its syntax tree holds nothing but plain text and file calls from a short
+  list (`open`, `read`, `replace`, `write` ...) and imports of a few plain modules; anything else (a profiler, a
+  pickle, a call on a computed value) counts as deleting. Other languages have no such reader: a delete word anywhere
+  counts, as before 1.4.0. The scan's `--force` is credited to a program only when it is a word of its own, and the
+  widened brace pattern is walked with hidden names on every Python version.
+- After a fifth review: an attribute is allowed only from the plain list, called or not (`key=os.system` is a
+  shell call passed by reference), an import may not rename (`from os import system as print`), a plain name may not
+  be bound to anything else, `eval`, `getattr` and their kind may not be named at all, and words that name a way to
+  run code (`system`, `exec`, `pickle`, `profile` ...) outside the strings count as deleting.
+- After a sixth review: imports must come first in such a script, and `sys.path` may not be touched, so a script
+  cannot write `json.py` and then import json to run it.
 - Fewer false stops from `AG-BYPASS-BASELINE` (76 → 9): on a line with a command substitution, a `--force` that
   belongs to a program with a `--force` of its own (`git`, `docker`, `rm`, `brew` ...) is that program's flag, not the
   secret scan's. A `--force` cut off from its program by a substitution (`python3 $(find ...) --force`) still stops.

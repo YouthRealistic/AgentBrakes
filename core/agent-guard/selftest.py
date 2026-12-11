@@ -873,6 +873,11 @@ def check_grep(base, home):
                "is answered deny", out)
         code, out = call(project, "Bash", {"command": "cat notes/q" + many}, home)
         report(decision_of(out) == "pass", "Bash: the same pattern that reaches nothing passes", out)
+        os.makedirs(os.path.join(project, "hidden"), exist_ok=True)  # only the hidden link in it
+        os.symlink(os.path.join(project, ".git", "insurance-baseline.key"), os.path.join(project, "hidden", ".hid.txt"))
+        code, out = call(project, "Bash", {"command": "cat hidden/{.h,a,b,c,d,e,f,g}{i,j,k,l,m,n,o,p}{d,k}*"}, home)
+        report(decision_of(out) == "deny", "Bash: too many variants, one group makes a hidden name that is a link to "
+               "the key: answered deny", out)
     else:
         skipped("Bash: a pattern of too many variants that reaches the key through a link")
     off = make_project(base, "grep-off", {"protect_secrets_read": False})

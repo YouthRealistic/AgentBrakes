@@ -351,6 +351,33 @@ def could_name_key(token):
         return True
 
 
+def walk_pattern(pattern):
+    """The paths a glob pattern matches, hidden names included (Python's glob skips them before 3.11, and its option
+    for them only exists from 3.11 on). `**` is read as `*`. Links are followed as the shell follows them."""
+    drive, rest = os.path.splitdrive(pattern)
+    parts = [p for p in re.split(r"[\\/]", rest) if p]
+    start = drive + (os.sep if rest[:1] in "\\/" else "")
+    todo = [(start or os.curdir, 0)]
+    while todo:
+        folder, depth = todo.pop()
+        if depth == len(parts):
+            yield folder
+            continue
+        part = parts[depth]
+        if not any(c in part for c in "*?["):
+            path = os.path.join(folder, part)
+            if os.path.lexists(path):
+                todo.append((path, depth + 1))
+            continue
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for entry in names:
+            if fits(entry, part.replace("**", "*")):
+                todo.append((os.path.join(folder, entry), depth + 1))
+
+
 def leads_to_key(g, token, base):
     """Does this path or shell pattern lead to the baseline key on the disk as it is now? A link is followed;
     a pattern (`*`, `?`, `[`, `{a,b}`) is expanded against the real files. Too many variants count as a yes."""
@@ -364,7 +391,7 @@ def leads_to_key(g, token, base):
         return False
     if len(token) > 4000:
         return True  # a pattern too long to try counts as a yes: the owner decides
-    variants = brace_variants(token)
+    variants, widened = brace_variants(token), False
     if variants is None:
         # Too many variants to try one by one (a block of code with many `{ a, b }` groups makes thousands). Then: can
         # the last part spell the key's name at all, and does the pattern with every group put as `*` (a wider match)
@@ -372,6 +399,7 @@ def leads_to_key(g, token, base):
         if could_name_key(token):
             return True
         variants = [braces_widened(token.replace("\\/", "/"))]
+        widened = True
     for variant in variants:
         variant = widen_classes(variant.replace("[^", "[!"))  # bash also takes ^ for "not"; Python's glob takes only !
         if names_key(variant):
@@ -380,7 +408,9 @@ def leads_to_key(g, token, base):
         if not gpath.isabs(full):
             full = gpath.join(base or to_guard(os.getcwd()), full)
         try:
-            for count, match in enumerate(glob.iglob(to_fs(full))):
+            # the widened pattern must also match hidden names a group could make (`{.l,x}ink`)
+            found = walk_pattern(to_fs(full)) if widened else glob.iglob(to_fs(full))
+            for count, match in enumerate(found):
                 if fold(gpath.basename(gpath.realpath(to_guard(match)))) == KEY_NAME:
                     return True
                 if count > 5000:

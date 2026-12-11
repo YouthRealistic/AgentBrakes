@@ -110,9 +110,12 @@ def check_scan_text(g, text):
         # (`git worktree remove --force "$D"` on a line that also has `$(date)`), it is that program's flag. A
         # `--force` cut off from its program by a substitution (`python3 $(find ...) --force`) starts a segment of
         # its own and still counts.
-        holders = [c for c in all_segments if any(SCAN_WRITE_FLAGS.fullmatch(t) for t in c)]
+        holders = [c for c in all_segments if any(SCAN_WRITE_FLAGS.search(t) for t in c)]
         programs = [next((t for t in c if t not in SHELL_KEYWORDS), "-") for c in holders]
-        if holders and all(gpath.basename(p) in OWN_FORCE_PROGRAMS for p in programs):
+        # Only a `--force` that is a word of its own belongs to the program: inside a longer word (`sh -c 'x --force'`,
+        # a quoted script) it may be the scan's, so the line is read as before.
+        own_words = all(SCAN_WRITE_FLAGS.fullmatch(t) for c in holders for t in c if SCAN_WRITE_FLAGS.search(t))
+        if holders and own_words and all(gpath.basename(p) in OWN_FORCE_PROGRAMS for p in programs):
             return
     real = [c for c in all_segments if c and not c[0].startswith("-")]
     if all(gpath.basename(c[0]) in NOT_RUNNING + PLAIN_READS for c in real):
