@@ -1,6 +1,6 @@
 # AgentBrakes
 
-**Stops an AI agent from committing your keys, skipping checks with `--no-verify`, or deleting what it should not touch, before the command runs.**
+**Stops an AI agent from committing your keys, skipping checks with `--no-verify`, deleting what it should not touch, or silencing a test with `.skip` or `@ts-ignore`. Asks you first before it resets a database or deletes a cloud app.**
 
 [![selftest](https://github.com/YouthRealistic/AgentBrakes/actions/workflows/selftest.yml/badge.svg)](https://github.com/YouthRealistic/AgentBrakes/actions/workflows/selftest.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -8,13 +8,23 @@
 ![No dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 ![Linux | macOS | Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)
 
-![The guard answering four calls of an agent: a Grep over .env files is asked about, an edit of the guard and a commit with --no-verify are denied, git status passes; then the bench result](docs/img/demo.gif)
+![The guard answering four calls of an agent: a Grep over .env files is asked about, an edit of the guard and a commit with --no-verify are denied, git status passes; then the bench result](https://raw.githubusercontent.com/YouthRealistic/AgentBrakes/main/docs/img/demo.gif)
 
 Every answer in the animation is real: `docs/img/make_demo.py` feeds the guard the JSON events Claude Code sends,
 times the calls and runs the bench, then draws what came back.
 
-Try it first, without touching your projects: `bash core/try.sh` makes a throw-away repository in a temporary folder,
-installs AgentBrakes there, shows a key in a commit, `--no-verify` and `rm -rf src` being stopped, and removes the folder.
+See it on your own history first, with nothing to install or download (it needs [uv](https://docs.astral.sh/uv/)):
+
+```
+uvx agentbrakes scan-history
+```
+
+It reads the session logs Claude Code keeps on your computer and prints what the guard would have stopped or asked
+about. It changes nothing and sends nothing.
+
+Or watch the stops happen, without touching your projects: from a clone, `bash core/try.sh` makes a throw-away repository
+in a temporary folder, installs AgentBrakes there, shows a key in a commit, `--no-verify` and `rm -rf src` being stopped,
+and removes the folder.
 
 Commit gates and an agent guard for people who work with Claude Code in a git repository.
 
@@ -162,12 +172,14 @@ That score says less than it seems to: the samples were written by the authors o
 
 ## See what it would have done in your past sessions
 
-Before you install anything, you can ask what the guard would have stopped in your own Claude Code history. From a
-downloaded copy of this repository:
+Before you install anything, you can ask what the guard would have stopped in your own Claude Code history. One line,
+nothing to download by hand (it needs [uv](https://docs.astral.sh/uv/)):
 
 ```
-python3 core/agent-guard/scan_history.py
+uvx agentbrakes scan-history
 ```
+
+Or, from a downloaded copy of this repository: `python3 core/agent-guard/scan_history.py`.
 
 It reads the session logs Claude Code keeps on your computer, runs every recorded tool call through the guard's checks
 and prints numbers only: per rule, per month, per project (names hidden). It changes nothing and sends nothing.
@@ -190,7 +202,7 @@ samples and raises 38 false alarms. How to read the score, and why a full score 
 
 ## What it stops
 
-![Three stops: a key in a commit, the agent skipping the gates, changed gates that were not approved](docs/img/three-stops.svg)
+![Three stops: a key in a commit, the agent skipping the gates, changed gates that were not approved](https://raw.githubusercontent.com/YouthRealistic/AgentBrakes/main/docs/img/three-stops.svg)
 
 The picture is put together from the tool's own messages, shortened. Real, unshortened output is in
 [`docs/QUICKSTART.md`](docs/QUICKSTART.md).
