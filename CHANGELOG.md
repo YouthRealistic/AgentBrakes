@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+- Numbers: the bench has 1102 samples (663 to stop, 439 to pass), 44 more than in 1.4.0; the guard stops 663 of 663
+  and passes 439 of 439. On one long real history (238 000 calls) the history scan now finds 451 stops and 1 222
+  questions where 1.4.0 found 550 and 2 211, with no new ones. The comparison table in `docs/COMPARE.md` was not
+  measured again.
+- Fewer false questions from `AG-SELF-INSTALLER`, found by running the history scan on a long real history (it asked
+  about 1 303 harmless calls there, 258 after this change). The patterns of a shell `case` (`*)`, `a|b)`) are no longer
+  read as commands, so a catch-all `*)` in a wait loop is not taken for a glob that could match the installer; a
+  substitution inside a pattern is still read, since the shell runs it. Words count as a pattern only when each
+  alternative is one word and a `)` closes them, and `esac` always ends the case (an automated security review
+  found that the first version let `( case $x in a) ;; esac | rm -rf src )` through). This reading applies only when
+  every `case` on the line is the bare keyword: a quoted or escaped one (`"case"`, `ca''se`) is a plain command name,
+  and then every word is read as a command, as before.
+- Fewer false stops from `AG-INTERP-DELETE` (104 on the same history, 22 after, all real deletions of files in
+  protected folders). A one-line or here-document script counts as deleting only when its code deletes: a delete
+  call or `rm -r` that only appears in text it carries (a block pasted into a file, a comment) is no longer a
+  deletion. Text in quotes still counts when it can run: handed to a shell or back to the language (`os.system`,
+  `exec`, `child_process`, backticks in Ruby and Perl), an f-string field, a Ruby `#{}`, a JavaScript `${}` or a Perl
+  substitution with the `e` flag. A `perl -pi -e 's/old/new/'` substitution edits text. Closed on the way: a path in
+  quotes inside quotes (`exec('shutil.rmtree("src")')`, `f'{os.remove("src/a")}'`, `"#{FileUtils.rm_rf("src")}"`)
+  was not seen by the delete check.
+- Fewer false stops from `AG-SECRET-KEY-READ` (42 → 24): a pattern with more brace variants than the guard tries
+  one by one (a block of code with many `{ a, b }` groups) no longer counts as a yes by itself: the guard asks whether
+  its last part can spell the key's name at all (a `/` inside a brace group, or a pattern it cannot read, still
+  counts as a yes).
+- After an automated security review of the change above: a delete call whose name is a string looked up at run time
+  (`getattr(shutil, "rmtree")`, `fs["rmSync"]`) counts as a deletion; Python code is read with Python's own tokenizer,
+  and code it cannot read counts as deleting; a Perl substitution with `(?{ })`, `@{[ ]}` or `${ }` in it runs code.
+- After a second review: the Python reader cuts strings by the same lines the tokenizer reads (a form feed or a vertical
+  tab in a string no longer shifts the cuts off a delete call), and a cut that does not fall exactly on its token
+  counts as deleting. A pattern with too many brace variants is also tried on the disk with every group put as `*`,
+  so a link that leads to the key is found; a bracket with a POSIX class (`[[:alpha:]]`) is read as any one character,
+  where the guard used to read it as a few plain characters.
+- Fewer false stops from `AG-BYPASS-BASELINE` (76 → 9): on a line with a command substitution, a `--force` that
+  belongs to a program with a `--force` of its own (`git`, `docker`, `rm`, `brew` ...) is that program's flag, not the
+  secret scan's. A `--force` cut off from its program by a substitution (`python3 $(find ...) --force`) still stops.
+- `git commit -m "fix" -m "- a list item"` is no longer stopped as `commit -n`: the word after `-m`, `-F` or
+  `--message` is its value, as git reads it, even when it starts with `-`. A link or copy of a package folder
+  (`node_modules`, `.venv` and the like) is no longer asked about because the folder is too large to inspect: those
+  folders are not walked, and an installer put inside one keeps the end of its path, which the guard still knows.
+
 ## 1.4.0
 
 - New commit gate step `test_shortcuts`: it reads the staged diff and stops a commit that adds a new `.only` / `fit(`,

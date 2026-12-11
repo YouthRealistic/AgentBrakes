@@ -232,12 +232,57 @@ def fits(name, pattern, wide=True):
             return True
 
 
+def widen_classes(pattern):
+    """A bracket that holds a POSIX class (`[[:alpha:]]`, `[[=a=]]`, `[[.a.]]`) becomes `?`, any one character: Python's
+    glob does not know these classes and would read them as a few plain characters, a narrower match than the shell's."""
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern[i] == "[":
+            j = i + 1
+            if j < len(pattern) and pattern[j] in "!^":
+                j += 1
+            if j < len(pattern) and pattern[j] == "]":
+                j += 1  # a `]` right after the opening is a plain member
+            special = False
+            while j < len(pattern) and pattern[j] != "]":
+                if pattern[j] == "[" and j + 1 < len(pattern) and pattern[j + 1] in ":=.":
+                    close = pattern.find(pattern[j + 1] + "]", j + 2)
+                    if close < 0:
+                        break
+                    special, j = True, close + 2
+                    continue
+                j += 1
+            if j < len(pattern) and pattern[j] == "]" and special:
+                out, i = out + "?", j + 1
+                continue
+        out += pattern[i]
+        i += 1
+    return out
+
+
+def braces_widened(token):
+    """The pattern with every `{...}` group put as `*`: it matches every name the groups make, and more."""
+    out, depth = "", 0
+    for i, c in enumerate(token):
+        escaped = i > 0 and token[i - 1] == "\\"
+        if c == "{" and not escaped:
+            if depth == 0:
+                out += "*"
+            depth += 1
+        elif c == "}" and depth and not escaped:
+            depth -= 1
+        elif depth == 0:
+            out += c
+    return out
+
+
 def names_key(token):
     """Is this the baseline key by its file name? Also a shell pattern that the key's name fits (`insurance-base*`)."""
     name = fold(gpath.basename(str(token).rstrip("/")))
     if name == KEY_NAME:
         return True
-    return any(c in name for c in "*?[") and len(name.strip("*?")) >= 4 and fits(KEY_NAME, name.replace("[^", "[!"))
+    name = widen_classes(name.replace("[^", "[!"))
+    return any(c in name for c in "*?[") and len(name.strip("*?")) >= 4 and fits(KEY_NAME, name)
 
 
 def brace_variants(token, cap=64):
@@ -255,6 +300,57 @@ def brace_variants(token, cap=64):
     return done
 
 
+def pattern_regex(pattern):
+    """A shell pattern (`*`, `?`, `[...]`, `{a,b}` at any depth) as a regular expression for one file name."""
+    out, depth, i = "", 0, 0
+    while i < len(pattern):
+        c = pattern[i]
+        if c == "\\" and i + 1 < len(pattern):
+            out += re.escape(pattern[i + 1])
+            i += 2
+            continue
+        if c == "*":
+            out += "[^/]*"
+        elif c == "?":
+            out += "[^/]"
+        elif c == "[":
+            end = pattern.find("]", i + 2)
+            if end < 0:
+                out += re.escape(c)
+            else:
+                body = pattern[i + 1:end].replace("\\", "\\\\")
+                out += "[" + ("^" + body[1:] if body[:1] in "!^" else body) + "]"
+                i = end
+        elif c == "{":
+            out += "(?:"
+            depth += 1
+        elif c == "," and depth:
+            out += "|"
+        elif c == "}" and depth:
+            out += ")"
+            depth -= 1
+        else:
+            out += re.escape(c)
+        i += 1
+    return out + ")" * depth  # an unclosed `{` is read as a group too: the wider reading
+
+
+def could_name_key(token):
+    """Can the last part of the pattern (after the last `/`) spell the key's file name? A pattern that cannot be read
+    counts as a yes, and so does a `/` inside a brace group (`{.git/insurance-baseline.key,x}`): then the last part
+    is not plain to cut off."""
+    depth = 0
+    for c in token:
+        depth += (c == "{") - (c == "}" and depth > 0)
+        if c == "/" and depth:
+            return True
+    last = widen_classes(token.replace("\\/", "/").replace("[^", "[!")).rsplit("/", 1)[-1]
+    try:
+        return re.fullmatch(pattern_regex(last), KEY_NAME, re.I) is not None
+    except (re.error, RecursionError, OverflowError):
+        return True
+
+
 def leads_to_key(g, token, base):
     """Does this path or shell pattern lead to the baseline key on the disk as it is now? A link is followed;
     a pattern (`*`, `?`, `[`, `{a,b}`) is expanded against the real files. Too many variants count as a yes."""
@@ -270,9 +366,14 @@ def leads_to_key(g, token, base):
         return True  # a pattern too long to try counts as a yes: the owner decides
     variants = brace_variants(token)
     if variants is None:
-        return True  # too many variants to try: the same
+        # Too many variants to try one by one (a block of code with many `{ a, b }` groups makes thousands). Then: can
+        # the last part spell the key's name at all, and does the pattern with every group put as `*` (a wider match)
+        # reach the key on the disk, through a link too?
+        if could_name_key(token):
+            return True
+        variants = [braces_widened(token.replace("\\/", "/"))]
     for variant in variants:
-        variant = variant.replace("[^", "[!")  # bash also takes ^ for "not"; Python's glob takes only !
+        variant = widen_classes(variant.replace("[^", "[!"))  # bash also takes ^ for "not"; Python's glob takes only !
         if names_key(variant):
             return True
         full = gpath.expanduser(to_guard(variant))

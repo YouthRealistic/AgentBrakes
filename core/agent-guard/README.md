@@ -32,7 +32,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 1058 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 1102 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -317,8 +317,8 @@ would have stepped in, so you can judge whether that is often enough to help or 
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 1058 samples today: 397 to deny,
-236 to ask, 425 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 1102 samples today: 424 to deny,
+239 to ask, 439 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
@@ -483,6 +483,9 @@ Then run `python3 .agent-brakes/agent-guard/guard_cli.py doctor` and `python3 .a
 - `guard_core.py`: reads the event, runs the checks, writes the answer, the journal and the counter.
 - `guard_rules.py`: the rule catalogue (identifiers, decisions, texts).
 - `guard_parse.py`, `guard_checks.py`, `guard_files.py`: shell parsing, the command checks, the file rules.
+- `guard_code.py`: reading the code of a one-line or here-document script (does it delete, which paths it names).
+- `guard_data.py`: the database and hosting rules.
+- `guard_insurance.py`: the rules that protect the commit gates themselves.
 - `guard_powershell.py`: the reader for the PowerShell tool (loaded only for a PowerShell call).
 - `guard_log.py`: journal, call counter, masking of secrets.
 - `guard_cli.py`: `explain`, `logs`, `doctor`, `rules`, `scan-history`.

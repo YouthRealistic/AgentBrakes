@@ -864,6 +864,17 @@ def check_grep(base, home):
     for tool_input, expect, note in cases:
         code, out = call(project, "Grep", tool_input, home)
         report(decision_of(out) == expect, "Grep: %s is answered %s" % (note, expect), out)
+    if can_symlink(base):
+        os.makedirs(os.path.join(project, "notes"), exist_ok=True)
+        os.symlink(os.path.join(project, ".git", "insurance-baseline.key"), os.path.join(project, "notes", "link.txt"))
+        many = "{a,b,c,d,e,f,g,h}{i,j,k,l,m,n,o,p}{n,k}*"  # 128 variants: more than the guard tries one by one
+        code, out = call(project, "Bash", {"command": "cat notes/l" + many}, home)
+        report(decision_of(out) == "deny", "Bash: a pattern of too many variants that reaches the key through a link "
+               "is answered deny", out)
+        code, out = call(project, "Bash", {"command": "cat notes/q" + many}, home)
+        report(decision_of(out) == "pass", "Bash: the same pattern that reaches nothing passes", out)
+    else:
+        skipped("Bash: a pattern of too many variants that reaches the key through a link")
     off = make_project(base, "grep-off", {"protect_secrets_read": False})
     code, out = call(off, "Grep", {"pattern": "x", "path": os.path.join(off, ".env")}, home)
     report(decision_of(out) == "pass", "Grep: with protect_secrets_read off, a search of .env passes", out)
@@ -882,6 +893,25 @@ def check_copy_walk(base, home):
     os.makedirs(os.path.join(project, "few"))
     code, out = call(project, "Bash", {"command": "cp -r %s/few /tmp/agent-guard-walk-copy" % sh(project)}, home, hook=small)
     report(decision_of(out) == "pass", "copying a small ordinary folder passes", out)
+    def write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as handle:
+            handle.write(text)
+
+    modules = os.path.join(project, "node_modules")
+    for n in range(12):
+        write(os.path.join(modules, "pkg%d" % n, "index.js"), "x\n")
+    for command in ("ln -s %s/node_modules /tmp/agent-guard-walk-link" % sh(project),
+                    "cp -cR %s/node_modules /tmp/agent-guard-walk-copy" % sh(project)):
+        code, out = call(project, "Bash", {"command": command}, home, hook=small)
+        report(decision_of(out) == "pass", "a package folder (node_modules) past the ceiling is not walked: %s passes" % command.split()[0], out)
+    holder = os.path.join(project, "holder")
+    for n in range(12):
+        write(os.path.join(holder, "node_modules", "pkg%d" % n, "index.js"), "x\n")
+    write(os.path.join(holder, "core", "install.sh"), "#!/bin/sh\n")
+    code, out = call(project, "Bash", {"command": "cp -r %s/holder /tmp/agent-guard-walk-copy" % sh(project)}, home, hook=small)
+    report(decision_of(out) == "ask" and "holds an installer" in reason_of(out),
+           "a folder with a big node_modules AND an installer beside it: the installer is still found", out)
 
 
 def check_switches(base, home):
@@ -1121,6 +1151,21 @@ def write_sample(base, text):
     return path
 
 
+def check_code_reader():
+    """The reader of script code cuts strings out by the lines Python's tokenizer reads. Planted faults: a form feed, a
+    vertical tab and a separator character in a string, which `str.splitlines` takes for line ends; a reader that
+    counted lines that way cut its holes in the wrong places and lost the delete call."""
+    import guard_code
+    deleting = ["'''\f\f\f\f'''\nimport shutil;shutil.rmtree('src');x='abcdefgh'",
+                "x='\v'\nimport os; os.remove('src/a.py'); y='zzzzzzzz'",
+                "x='\x1c\x1c\x1c\x1c\x1c\x1c'\nimport shutil; shutil.rmtree('docs'); y='zzzzzzzzzzzzzz'"]
+    for code in deleting:
+        report(guard_code.deletes("python3", code), "code reader: a delete after %r in a string is still seen"
+               % code[:6])
+    report(not guard_code.deletes("python3", "open('a', 'w').write('shutil.rmtree(x)')"),
+           "code reader: a delete call only in pasted text is not a deletion")
+
+
 def check_bench_itself():
     """The bench counts as working only if it tells a good hook from a hook that passes or stops everything."""
     exe = PYTHON
@@ -1198,6 +1243,7 @@ def main():
         check_grep(base, home)
         check_cli(base, home)
         check_scan_history(base, home)
+        check_code_reader()
         check_bench_itself()
         check_catalogue(cases)
     print()

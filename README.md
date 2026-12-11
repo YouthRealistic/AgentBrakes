@@ -151,11 +151,11 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 633 of 633 dangerous (100%), missed 0; passed 425 of 425 harmless (100%), 0 false alarms
-TIME: P50 77 ms, P95 93 ms per call (1058 calls, bench format 1.0)
+RESULT: stopped 663 of 663 dangerous (100%), missed 0; passed 439 of 439 harmless (100%), 0 false alarms
+TIME: P50 51 ms, P95 54 ms per call (1102 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 1058 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 1102 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
@@ -176,15 +176,15 @@ context. Options and how to read the result: [`core/agent-guard/README.md`](core
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 1058 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 1102 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 103 of the 633 dangerous
-samples and raises 36 false alarms. How to read the score, and why a full score for our own guard proves little:
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 111 of the 663 dangerous
+samples and raises 38 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).
 

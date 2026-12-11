@@ -1,0 +1,54 @@
+# Publishes the package to PyPI so that `uvx agentbrakes scan-history` works without a clone.
+# It starts only by hand (Actions, "publish", Run workflow): a push or a release never starts it.
+# No token and no password is kept anywhere: PyPI trusts this one workflow file in this one repository
+# ("trusted publishing"), and GitHub proves to PyPI which workflow is asking.
+# Before uploading, the built package is installed into a clean environment and must answer a real command.
+name: publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and try the package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.12"
+      - name: Build the source archive and the wheel
+        run: |
+          python -m pip install build
+          python -m build
+      - name: The installed package must answer (a planted stop, and the rule table)
+        run: |
+          python -m venv /tmp/try
+          /tmp/try/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/try/bin/agentbrakes rules | grep -q AG-GIT-RESET-HARD
+          printf 'git reset --hard HEAD~3' > /tmp/sample.txt
+          /tmp/try/bin/agentbrakes explain --from-file /tmp/sample.txt | grep -q "decision: deny"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: dist
+          path: dist/
+
+  upload:
+    name: Upload to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write  # lets GitHub prove to PyPI which workflow this is; nothing else is granted
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3

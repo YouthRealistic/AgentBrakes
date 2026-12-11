@@ -226,25 +226,88 @@ def program_form(token):
     return head + name.lower()
 
 
+class Words(list):
+    """The words of a line. `case_keyword` is True only when every word `case` in it was written bare, in the place
+    of a command: then it is the shell's keyword. Quoted or escaped (`"case"`, `\\case`, `ca''se`) it is a plain
+    command name, and the quotes are gone from the words, so the raw text decides."""
+    case_keyword = False
+
+
+QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\$'(?:\\.|[^'\\])*'")
+BARE_CASE = re.compile(r"(?:^|[;&|(){}\n]|\b(?:then|do|else|elif)\b)[ \t]*case[ \t]")
+
+
 def words(text):
     try:
         lex = shlex.shlex(text, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
-        return list(lex)
+        found = Words(lex)
     except ValueError:
-        return re.findall(r"[^\s;&|()]+|[;&|()]+", text)
+        found = Words(re.findall(r"[^\s;&|()]+|[;&|()]+", text))
+    count = found.count("case")
+    found.case_keyword = count > 0 and count == len(BARE_CASE.findall(QUOTED.sub(" q ", text)))
+    return found
+
+
+CASE_END = (";;", ";&", ";;&")
+
+
+def runs_inside(seg):
+    """A word of the segment holds a substitution that the shell runs even inside a case pattern."""
+    return any("`" in t or "$(" in t or "<(" in t or ">(" in t for t in seg)
 
 
 def segments(tokens):
-    """The commands of a line. In each one the wrappers and the program name are in their plain form (see program_form)."""
+    """The commands of a line. In each one the wrappers and the program name are in their plain form (see program_form).
+
+    The patterns of a `case` (`*)`, `a|b)` after `in` or after `;;`) are not commands and are left out: a bare `*`
+    there is not a file glob. Words are left out only when they really are a pattern: each alternative is one word
+    with no substitution in it (the shell runs a substitution even there), and a `)` closes them. Anything else, and
+    `esac`, which always ends the case, is read as a command, as before. Only for words from `words()` whose every
+    `case` is the bare keyword (see Words); in any other list every word is read as a command."""
+    keyword = getattr(tokens, "case_keyword", False)
     seg = []
+    depth = 0          # how many `case` blocks are open
+    pattern = False    # the next words may be a case pattern
+    held = []          # alternatives of a pattern read so far (`a|b`), waiting for the `)` that closes them
+
+    def is_word(words):
+        return len(words) == 1 and not runs_inside(words) and words[0] != "esac"
+
     for token in tokens:
-        if token in SEPARATORS or re.fullmatch(r"[;&|()]+", token):  # `);` and `)|` are separators too
-            if seg:
-                yield plain_head(seg)
-            seg = []
-        else:
+        if not (token in SEPARATORS or re.fullmatch(r"[;&|()]+", token)):  # `);` and `)|` are separators too
             seg.append(token)
+            continue
+        if keyword and seg and seg[0] == "case" and "in" in seg[1:]:
+            depth += 1
+            cut = seg.index("in", 1) + 1
+            yield plain_head(seg[:cut])
+            seg, pattern, held = seg[cut:], True, []
+            if not seg:
+                pattern = token not in ("(", ")", "|")  # `case $x in` then a new line: the pattern comes next
+                continue
+        if pattern:
+            if not seg and not held and token in (";", "\n"):
+                continue                  # a new line between `;;` (or `in`) and the next pattern
+            if is_word(seg) and token == "|":
+                held.append(seg)
+                seg = []
+                continue
+            if is_word(seg) and token == ")":
+                seg, held, pattern = [], [], False   # a whole pattern: not a command
+                continue
+            for words in held:            # not a pattern after all: read the words as commands
+                yield plain_head(words)
+            held, pattern = [], False
+        if seg:
+            if seg[0] == "esac" and depth:
+                depth -= 1
+            yield plain_head(seg)
+        seg = []
+        if depth and token in CASE_END:
+            pattern = True                # after `;;` the next words, up to `)`, are the next pattern
+    for words in held:
+        yield plain_head(words)
     if seg:
         yield plain_head(seg)
 
@@ -331,17 +394,32 @@ def git_subcommand(seg):
     return seg[i], seg[i + 1:]
 
 
+# Long `git commit` options whose value may be the next word (`--message "- a line"`).
+LONG_WITH_VALUE = ("--message", "--file", "--author", "--date", "--cleanup", "--reuse-message", "--reedit-message",
+                   "--fixup", "--squash", "--template", "--trailer", "--pathspec-from-file")
+
+
 def commit_skips_checks(arguments):
+    value_next = False
     for token in arguments:
+        if value_next:
+            value_next = False  # git takes the next word as the value even when it starts with `-` (`-m "- a line"`)
+            continue
         if token == "--":
             return False  # paths follow, not flags
-        if token.startswith("--") or not token.startswith("-") or len(token) < 2:
+        if token.startswith("--"):
+            value_next = token in LONG_WITH_VALUE
             continue
-        for letter in token[1:]:
+        if not token.startswith("-") or len(token) < 2:
+            continue
+        for number, letter in enumerate(token[1:], 1):
             if letter == "n":
                 return True
-            if letter in SHORT_WITH_VALUE or letter in SHORT_OPTIONAL_VALUE:
+            if letter in SHORT_WITH_VALUE:
+                value_next = number == len(token) - 1  # `-m` at the end of the bundle: the value is the next word
                 break  # the rest of the bundle is a value (`-mn` is the message "n")
+            if letter in SHORT_OPTIONAL_VALUE:
+                break  # an optional value is only ever joined (`-uno`)
     return False
 
 

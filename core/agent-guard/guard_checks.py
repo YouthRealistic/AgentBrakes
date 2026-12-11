@@ -8,6 +8,7 @@ import os
 import re
 
 import guard_data
+from guard_code import CODE_DELETE, DELETE_ARGUMENT, code_literals, deletes  # noqa: F401
 from guard_files import KEY_NAME, classify_read, classify_write, is_secret_file, leads_to_key
 from guard_parse import (is_remote_rsync_place, ESCAPED, SHELLS, command_name, git_subcommand, has_short_flag, is_git, positional, program_form,
                          restore_escapes, strip_wrappers)
@@ -25,10 +26,6 @@ SQL_CLIENTS = ("psql", "mysql", "mariadb", "sqlite3", "sqlcmd", "mycli", "pgcli"
 SQL_BAD = re.compile(r"\bDROP\s+(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW)\b|\bTRUNCATE\b", re.I)
 INTERPRETERS = re.compile(r"^(python[\d.]*|node|nodejs|perl|ruby)$")
 CODE_FLAGS = {"python": ("-c",), "node": ("-e", "--eval", "-p", "--print"), "perl": (), "ruby": ()}
-CODE_DELETE = re.compile(
-    r"shutil\.rmtree|\brmtree\b|\bos\.(?:remove|unlink|rmdir|removedirs)\b|\.unlink\(|\.rmdir\(|"
-    r"\.(?:rm|rmSync|rmdirSync|unlinkSync)\(|\brimraf\b|\bunlink\b|"
-    r"FileUtils\.(?:rm|rm_rf|rm_r|rm_f|remove)|File\.delete|\b[rR][mM](?:\.[eE][xX][eE])?\s+-[A-Za-z]*[rR]")
 CODE_WRITE = re.compile(
     r"\.write(?:_text|_bytes)?\(|writeFile|appendFile|\bunlink|os\.remove|rmtree|\.rename\(|os\.replace|"
     r"shutil\.(?:copy|move)|open\([^)]*['\"][wax+]")
@@ -518,7 +515,7 @@ def check_interpreter_code(g, name, code, base):
     if not code:
         return
     literals = [m.group(2) for m in re.finditer(r"""(['"])(.*?)\1""", code)]
-    literals += re.findall(r"\brm(?:\.exe)?\s+(?:-\S+\s+)*([^\s'\";)]+)", code, re.I)  # `system("rm -rf /")`
+    literals += re.findall(r"\brm(?:\.exe)?\s+(?:-\S+\s+)*([^\s'\";)`]+)", code, re.I)  # `system("rm -rf /")`
     if any(leads_to_key(g, literal, base) for literal in literals):
         g.add("AG-SECRET-KEY-READ", "%s names %s" % (name, KEY_NAME))  # read or write: the key is the owner's
     elif g.settings.get("protect_secrets_read", True):
@@ -538,9 +535,14 @@ def check_interpreter_code(g, name, code, base):
             for rule, detail in classify_write(g, literal, base):
                 if rule.startswith("AG-SELF") or rule == "AG-CHECKCFG-EDIT":
                     g.add(rule, detail)
-    if not CODE_DELETE.search(code):
+    if not deletes(name, code):
         return
-    for literal in literals:
+    # For a deletion also the quoted text inside quoted text, and the argument of a delete call written inside a
+    # string (`exec('shutil.rmtree("src")')`, `"#{FileUtils.rm_rf("src")}"`). Only here: the other checks keep the
+    # plain list, so a script that edits a file is not asked about for every path named in the text it pastes.
+    deleted = literals + code_literals(code) + [m.group(2) for m in DELETE_ARGUMENT.finditer(code)]
+    deleted += [t.replace("\\/", "/") for t in deleted if "\\/" in t]  # `"src\/app"` inside a perl s/// is src/app
+    for literal in deleted:
         path = g.resolve(literal, base)
         if path is not None and (g.is_protected(path) or g.inside_protected(path)):
             g.add("AG-INTERP-DELETE", "%s deletes %s" % (name, literal))

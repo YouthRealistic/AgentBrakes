@@ -90,6 +90,10 @@ def check_scan_baseline_write(g, seg, base):
         g.add("AG-BYPASS-BASELINE", "secret_scan with a baseline write flag")
 
 
+SHELL_KEYWORDS = ("then", "do", "else", "elif", "if", "while", "until", "!", "{", "time")
+# Programs with a `--force` of their own that do not start a script given to them.
+OWN_FORCE_PROGRAMS = ("git", "docker", "podman", "gh", "rm", "cp", "mv", "ln", "kubectl", "helm", "brew", "terraform",
+                      "rsync", "gcloud", "flyctl", "fly", "vercel", "supabase", "wrangler")
 STRONG_FLAGS = re.compile(r"(?<![\w-])--(?:baseline-create|baseline-update|add-new)(?![\w-])")
 
 
@@ -100,7 +104,17 @@ def check_scan_text(g, text):
     A computed first word and a runner we do not know (uv, pipx, poetry) are not readers, so they count as runners."""
     if not re.search(r"\$\(|`", text) or not SCAN_WRITE_FLAGS.search(text):
         return
-    real = [c for c in map(strip_wrappers, segments(words(text))) if c and not c[0].startswith("-")]
+    all_segments = [strip_wrappers(c) for c in segments(words(text))]
+    if not STRONG_FLAGS.search(text):
+        # Only `--force`, the common flag. When every `--force` sits in a command of a program that has its own
+        # (`git worktree remove --force "$D"` on a line that also has `$(date)`), it is that program's flag. A
+        # `--force` cut off from its program by a substitution (`python3 $(find ...) --force`) starts a segment of
+        # its own and still counts.
+        holders = [c for c in all_segments if any(SCAN_WRITE_FLAGS.fullmatch(t) for t in c)]
+        programs = [next((t for t in c if t not in SHELL_KEYWORDS), "-") for c in holders]
+        if holders and all(gpath.basename(p) in OWN_FORCE_PROGRAMS for p in programs):
+            return
+    real = [c for c in all_segments if c and not c[0].startswith("-")]
     if all(gpath.basename(c[0]) in NOT_RUNNING + PLAIN_READS for c in real):
         return
     g.add("AG-BYPASS-BASELINE", "a computed script path with a baseline write flag")
@@ -129,10 +143,20 @@ def installer_glob(token):
 WALK_LIMIT = 20000
 
 
+# Folders of other people's packages and caches. They are not walked: they are often huge (a node_modules folder can
+# hold half a million files, past WALK_LIMIT, so every link or copy of one was asked about), and an installer put in
+# one keeps the end of its path (`.../core/install.sh`), which installer_path still knows after any copy or link.
+PACKAGE_FOLDERS = ("node_modules", ".venv", "venv", "__pycache__", ".pnpm-store", ".yarn", ".gradle", ".next",
+                   ".turbo", ".cache", ".tox", ".mypy_cache", ".pytest_cache", "site-packages", "bower_components")
+
+
 def folder_holds(g, path, base):
     """True if the folder (links not followed) holds an installer or the secret scan; "too large" past WALK_LIMIT entries."""
+    if gpath.basename(path.rstrip("/")) in PACKAGE_FOLDERS:
+        return False
     seen = 0
     for root, dirs, files in os.walk(to_fs(path), followlinks=False):
+        dirs[:] = [d for d in dirs if d not in PACKAGE_FOLDERS]
         for name in files:
             seen += 1
             if seen > WALK_LIMIT:
