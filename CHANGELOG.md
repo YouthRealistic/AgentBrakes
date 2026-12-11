@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
+- The guard is a Python package, `agentbrakes` (`pyproject.toml`): its commands run without a clone, as
+  `uvx agentbrakes scan-history` or `uvx agentbrakes explain "..."`, once the package is on PyPI. The package is the
+  folder `core/agent-guard` as it is, standard library only, and its version is kept equal to the plugin's. A workflow started by hand (`publish`) builds it, tries it in a clean environment and uploads it through
+  PyPI's trusted publishing, without a token.
 - Numbers: the bench has 1115 samples (676 to stop, 439 to pass), 57 more than in 1.4.0; the guard stops 676 of 676
   and passes 439 of 439. On one long real history (238 000 calls) the history scan now finds 461 stops and 1 221
   questions where 1.4.0 found 550 and 2 211, with no new ones. The comparison table in `docs/COMPARE.md` was not
