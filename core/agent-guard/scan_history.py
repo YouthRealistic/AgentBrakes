@@ -471,6 +471,45 @@ def shortcut_report(data, top=10):
     return out
 
 
+CARD_WIDTH = 72
+CARD_RULES = 5
+
+
+def card(result):
+    """A short block to paste into a post or an issue: numbers and rule names only. It never holds a project name, a
+    folder or a command, whatever other options were given."""
+    line = "-" * CARD_WIDTH
+    out = [line, "AgentBrakes history scan (read-only; nothing installed or sent)"]
+    if not result["calls"]:
+        return "\n".join(out + ["No tool calls found. Is this the right folder? Give it with --root.", line])
+    days = ""
+    if result["first_day"] and result["last_day"]:
+        span = (parse_day(result["last_day"]) - parse_day(result["first_day"])).days + 1
+        days = " over %d day%s" % (span, "" if span == 1 else "s")
+    out.append("%s tool calls of an AI coding agent%s, %d project%s" % (
+        format(result["calls"], ","), days, len(result["by_project"]), "" if len(result["by_project"]) == 1 else "s"))
+    out.append("")
+    out.append("  would have been stopped:      %8s" % format(result["deny"], ","))
+    out.append("  would have asked me first:    %8s" % format(result["ask"], ","))
+    shortcuts = result.get("test_shortcuts") or {}
+    added = shortcuts.get("edits_that_added", 0) + shortcuts.get("shell_edits_that_added", 0)
+    if added:
+        out.append("  edits that added a skipped test or a silenced check: %d" % added)
+    if result["by_rule"]:
+        out.append("")
+        for row in result["by_rule"][:CARD_RULES]:
+            text = "  %-4s %6s  %s" % (row["decision"], format(row["count"], ","), row["summary"])
+            out.append(text if len(text) <= CARD_WIDTH else text[:CARD_WIDTH - 3].rstrip() + "...")
+        if len(result["by_rule"]) > CARD_RULES:
+            out.append("  ... and %d more rules" % (len(result["by_rule"]) - CARD_RULES))
+    out.append("")
+    out.append("Not a count of mistakes: many of these calls were fine where they")
+    out.append("ran. It shows where a guard would have stepped in.")
+    out.append("Yours: uvx agentbrakes scan-history --card")
+    out.append(line)
+    return "\n".join(out)
+
+
 def parse_day(text):
     try:
         return datetime.datetime.strptime(text, "%Y-%m-%d").date()
@@ -489,6 +528,8 @@ def add_arguments(parser):
                         help="read each folder's insurance.config.json as it is today (default: a fresh install)")
     parser.add_argument("--top", type=int, default=10, help="how many projects to list")
     parser.add_argument("--json", action="store_true", help="print the numbers as JSON")
+    parser.add_argument("--card", action="store_true",
+                        help="print a short block of numbers to share: no project names, no commands")
     parser.add_argument("--jobs", type=int, default=0,
                         help="how many processes check the calls (default: the number of processors, at most 8)")
 
@@ -510,6 +551,9 @@ def run_from_args(args):
     result = scan(root, since, args.project_settings, max(0, args.show_commands), progress, jobs)
     if progress:
         sys.stderr.write("\r" + " " * 50 + "\r")
+    if args.card:
+        print(card(hide_projects(result)))
+        return 0
     if not args.show_projects:
         hide_projects(result)
     print(json.dumps(result, indent=1, ensure_ascii=False) if args.json else report(result, args.top))

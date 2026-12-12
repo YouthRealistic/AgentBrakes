@@ -12,7 +12,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentbrakes"
-version = "1.6.0"
+version = "1.7.0"
 description = "Brakes for AI coding agents: a guard that stops destructive commands, bypassed commit checks and reads of secrets, and a scan of what it would have stopped in your past sessions."
 readme = "README.md"
 license = "MIT"
@@ -30,6 +30,10 @@ Homepage = "https://github.com/YouthRealistic/AgentBrakes"
 
 [project.scripts]
 agentbrakes = "agentbrakes.guard_cli:main"
+# The three checks as commands, so that `.pre-commit-hooks.yaml` (pre-commit.com) can run them with `language: python`.
+agentbrakes-secrets = "agentbrakes._open.insurance.checks.precommit_entry:secrets"
+agentbrakes-sensitive-files = "agentbrakes._open.insurance.checks.precommit_entry:sensitive"
+agentbrakes-test-shortcuts = "agentbrakes._open.insurance.checks.precommit_entry:shortcuts"
 
 [tool.setuptools]
 packages = ["agentbrakes"]

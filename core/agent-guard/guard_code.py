@@ -106,6 +106,54 @@ RUN_WORDS = re.compile(r"system|popen|subprocess|spawn|exec|eval|getattr|import_
                        r"shelve|cprofile|profile|timeit|runpy|code\.|interact|pty|ctypes|builtins", re.I)
 
 
+def local_functions(tree):
+    """The names of the plain functions a script defines at its top and may call: set(), or None when the script defines
+    one in a way that could hide a call. The body of each is walked by the same list as the rest of the script, so a
+    local function can only do what the script could do inline. Refused (None): a name that is also a plain call or an
+    unsafe name (`def print`, `def open`, `def eval`), a name defined twice or bound again by an assignment, an
+    argument with a default value (it runs when the function is defined), a lambda anywhere (a call through it is
+    not seen as a call of a name), and an async function."""
+    import ast
+    names = []
+    if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and (n.name in PLAIN_CALLS or n.name in UNSAFE_NAMES)
+           for n in ast.walk(tree)):
+        return None  # a function or class that takes the name of a plain call, at any depth
+    for node in tree.body:
+        if isinstance(node, ast.AsyncFunctionDef):
+            return None
+        if isinstance(node, ast.FunctionDef):
+            if node.name in PLAIN_CALLS or node.name in UNSAFE_NAMES or node.name.startswith("__") or node.name in names:
+                return None
+            args = node.args
+            if args.defaults or any(d is not None for d in args.kw_defaults):
+                return None
+            names.append(node.name)
+    if not names:
+        return set()
+    match_types = tuple(t for t in (getattr(ast, "Match", None),) if t)
+    defined = 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Lambda):
+            return None
+        if match_types and isinstance(node, match_types):
+            return None  # a `case` pattern binds names without an ast.Name node
+        if isinstance(node, ast.ExceptHandler) and node.name in names:
+            return None
+        if isinstance(node, ast.alias) and (node.asname in names or node.name.split(".")[0] in names):
+            return None
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name in names:
+            defined += 1
+            if defined > len(names):
+                return None  # the same name defined again deeper in the script
+        if isinstance(node, ast.Name) and node.id in names and not isinstance(node.ctx, ast.Load):
+            return None
+        if isinstance(node, ast.arg) and node.arg in names:
+            return None
+        if isinstance(node, (ast.Global, ast.Nonlocal)) and any(n in names for n in node.names):
+            return None
+    return set(names)
+
+
 def python_plain_io(code):
     """Does this Python code only read and write text? Every call must be a plain one (PLAIN_CALLS), every attribute
     read a plain one, every import a plain module under its own name, and no plain name may be bound to anything
@@ -123,6 +171,9 @@ def python_plain_io(code):
     # would run the file it wrote (the script's folder comes first in the module search path).
     first_run = next((n.lineno for n in tree.body if not isinstance(n, (ast.Import, ast.ImportFrom))
                       and not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))), None)
+    local = local_functions(tree)
+    if local is None:
+        return False
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)) and first_run is not None and node.lineno > first_run:
             return False
@@ -149,8 +200,8 @@ def python_plain_io(code):
         elif isinstance(node, ast.Call):
             if not isinstance(node.func, (ast.Name, ast.Attribute)):
                 return False  # a call on a computed value (`x[0]()`, `f()()`)
-            if isinstance(node.func, ast.Name) and node.func.id not in PLAIN_CALLS:
-                return False
+            if isinstance(node.func, ast.Name) and node.func.id not in PLAIN_CALLS and node.func.id not in local:
+                return False  # a function the script defines itself is allowed (see `local_functions`)
         elif isinstance(node, ast.Name):
             if node.id.startswith("__") or node.id in UNSAFE_NAMES:
                 return False

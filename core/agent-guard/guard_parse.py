@@ -484,3 +484,18 @@ def is_remote_rsync_place(word):
     if re.search(r"[$`~{}]", word):
         return False  # a word the shell still expands (`${X:-dir}`) is not taken for a machine name
     return word.startswith("rsync://") or bool(re.match(r"^(?:[^/\\:@]+@)?[^/\\:@]{2,}:", word))
+
+
+COMMAND_KEYS = ("command", "cmd", "script")  # where the command text of a shell tool may be (Monitor: not documented)
+
+
+def command_of(tool_input):
+    """The command text of a shell tool's input: `command`, or `cmd` or `script` when that is where a tool keeps it."""
+    for key in COMMAND_KEYS:
+        if isinstance(tool_input.get(key), str) and tool_input[key].strip():
+            return tool_input[key]
+    return ""
+
+
+def is_mcp(tool):
+    return isinstance(tool, str) and tool.startswith("mcp__")

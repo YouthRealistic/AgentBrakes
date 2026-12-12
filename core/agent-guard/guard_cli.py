@@ -37,7 +37,7 @@ from guard_parse import INSTALL_FOLDERS, to_fs  # noqa: E402
 
 REQUIRED_FILES = ("agent_guard.py", "guard_core.py", "guard_parse.py", "guard_rules.py", "guard_checks.py",
                   "guard_files.py", "guard_log.py", "guard_insurance.py", "guard_data.py", "guard_ops.py")
-NEEDED_TOOLS = ("Bash",) + FILE_TOOLS
+NEEDED_TOOLS = ("Bash", "Monitor") + FILE_TOOLS + ("mcp__.*",)  # mcp__.* is the matcher for every MCP tool
 KNOWN_KEYS = set(guard_core.DEFAULTS) | {"project_root"}
 
 
@@ -59,9 +59,23 @@ def find_project(explicit=None):
 
 
 # ---- explain ---------------------------------------------------------------------------------------
+def explain_tool(name):
+    if name in ("Bash", "Monitor") + FILE_TOOLS or name.startswith("mcp__"):
+        return name
+    raise argparse.ArgumentTypeError("not a tool the guard reads: %s" % name)
+
+
 def explain(args):
     project = find_project(args.project)
-    if args.tool == "Bash":
+    if args.tool.startswith("mcp__"):
+        try:
+            tool_input = json.loads(args.input or "{}")
+        except ValueError:
+            tool_input = None
+        if not isinstance(tool_input, dict):
+            print("Give the arguments of the MCP call as a JSON object with --input", file=sys.stderr)
+            return 2
+    elif args.tool in ("Bash", "Monitor"):
         if args.from_file:
             with open(args.from_file, encoding="utf-8") as handle:
                 text = handle.read()
@@ -77,7 +91,8 @@ def explain(args):
         if not args.path:
             print("Give a file with --path", file=sys.stderr)
             return 2
-        tool_input = {"path": args.path} if args.tool == "Grep" else {"file_path": args.path}
+        tool_input = {"path": args.path} if args.tool == "Grep" else {"pattern": args.path} if args.tool == "Glob" \
+            else {"file_path": args.path}
     os.environ["CLAUDE_PROJECT_DIR"] = project
     answer = guard_core.run({"tool_name": args.tool, "tool_input": tool_input, "cwd": args.cwd or os.getcwd()}, record=False)
     hook = (answer or {}).get("hookSpecificOutput", {})
@@ -210,7 +225,7 @@ def doctor(args):
         command = entries[0][1]
         add("ok", "the hook is registered in %s" % path)
         add("ok" if not missing else "FAIL", "the matcher covers %s" % ", ".join(NEEDED_TOOLS) if not missing
-            else "the matcher does not cover: %s (those tools are not checked); use \"Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep\"" % ", ".join(missing))
+            else "the matcher does not cover: %s (those tools are not checked); use \"Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|mcp__.*\"" % ", ".join(missing))
         # A hook that runs out of time, cannot start or crashes lets the tool call through, unless the handler says
         # "onFailure": "block" (Claude Code 2.1.295 or newer).
         open_doors = [h for _, h in guard_handlers(path) if h.get("onFailure") != "block"]
@@ -313,8 +328,10 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="action", required=True)
     p = sub.add_parser("explain", help="what the hook decides for a command or a file")
     p.add_argument("command", nargs="*", help="the command; - reads standard input")
-    p.add_argument("--tool", default="Bash", choices=("Bash",) + FILE_TOOLS)
-    p.add_argument("--path", help="for a file tool: the file")
+    p.add_argument("--tool", default="Bash", type=explain_tool,
+                   help="Bash (default), PowerShell, Monitor, a file tool, or an MCP tool name such as mcp__server__tool")
+    p.add_argument("--input", help="for an MCP tool: its arguments as a JSON object")
+    p.add_argument("--path", help="for a file tool: the file (for Glob: the pattern)")
     p.add_argument("--from-file", help="read the command from this file")
     p.add_argument("--cwd", help="the folder the command runs in (default: here)")
     p.add_argument("--json", action="store_true")

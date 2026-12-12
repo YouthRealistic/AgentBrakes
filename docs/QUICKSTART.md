@@ -193,7 +193,7 @@ Claude Code: below version 2.1.332 the `PreSkillShellCommand` block is left out,
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep",
+        "matcher": "Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|mcp__.*",
         "hooks": [
           { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-brakes/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
         ]

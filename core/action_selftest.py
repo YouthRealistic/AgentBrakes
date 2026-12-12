@@ -11,6 +11,11 @@ runs (`core/insurance/ci/run_pull_request.sh`) with the same environment variabl
   - a pull request that loosens the settings file is still judged by the settings of the base commit;
   - a caller's INSURANCE_ALLOW_TEST_SHORTCUTS cannot let a skip through, and the real repository is left untouched;
   - a base that moved on does not put the base's own changes on the pull request; a missing base fails with a hint;
+  - on GitHub (GITHUB_ACTIONS=true) the findings come back as annotations and as a job summary, written by the runner
+    from the checks' own data with the documented escaping: a hostile file name cannot forge an annotation or break the
+    table, a secret's value never appears, and off GitHub nothing of the sort is printed or written;
+  - a pull request whose head lives in a fork (its objects fetched into the base repository, the merge commit checked
+    out, as `actions/checkout` does on `pull_request`) is judged like any other;
   - `action.yml` passes every ${{ }} value through `env:` and holds no third-party step.
 Each check prints a check mark or a cross; the exit code is 1 if any cross appears. Standard library only.
 Fake secrets are assembled from pieces so that no scanner flags this file itself.
@@ -48,7 +53,7 @@ def report(ok, name, detail=""):
 
 def main():
     with tempfile.TemporaryDirectory(prefix="action-selftest-") as home:
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "INSURANCE_", "AGENTBRAKES_"))}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "INSURANCE_", "AGENTBRAKES_", "GITHUB_"))}
         empty_ignore = os.path.join(home, "empty-ignore")
         open(empty_ignore, "w").close()
         config = os.path.join(home, "gitconfig")
@@ -227,6 +232,106 @@ def main():
             code, out = pr(head)
             report(code == 1 and "skips" not in out and "focuses the tests" in out,
                    "planted fault: pull request: an it.only in a test file whose name git quotes is stopped", out)
+
+
+        # 4b. Annotations and the job summary (only on GitHub; written by the runner from the checks' own data).
+        annotation_form = re.compile(r"^::(error|warning|notice) file=[^,:\n]*(,line=\d+)?,title=AgentBrakes [a-z-]+::[^\n]*$")
+        summary_file = os.path.join(home, "summary.md")
+
+        def on_github(head, **extra):
+            if os.path.exists(summary_file):
+                os.remove(summary_file)
+            code, out = pr(head, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=summary_file, **extra)
+            text = open(summary_file, encoding="utf-8").read() if os.path.exists(summary_file) else ""
+            return code, out, text
+
+        def annotations_of(out):
+            return [l for l in out.splitlines() if l.startswith("::")]
+
+        code, out, table = on_github(key_head)
+        found = annotations_of(out)
+        report(code == 1 and len(found) == 1 and found[0].startswith("::error file=src/leak.py,line=1,title=AgentBrakes secrets::")
+               and "FAKE" not in out and FAKE_TOKEN not in out and FAKE_TOKEN not in table and all(annotation_form.match(l) for l in found),
+               "annotations: a key in a file gives one error on that file and line, and the value is nowhere", out)
+        code, out, table = on_github(env_head)
+        found = annotations_of(out)
+        report(code == 1 and found == ["::error file=app/.env.production,title=AgentBrakes sensitive-files::private file staged by name (matches .env.*)"],
+               "annotations: a private file by name gives one error on that file (no line: the check reads no content)", out)
+        code, out, table = on_github(skip_head)
+        found = annotations_of(out)
+        report(code == 1 and len(found) == 1 and found[0].startswith("::error file=src/app.test.js,line=2,title=AgentBrakes test-shortcuts::"),
+               "annotations: a skipped test gives one error on the line of the skip", out)
+        warn_head = head_of("adds a local database", {"data/local.sqlite": "x\n"})
+        code, out, table = on_github(warn_head)
+        report(code == 0 and annotations_of(out) == ["::warning file=data/local.sqlite,title=AgentBrakes sensitive-files::local data file (matches *.sqlite): make sure it holds nothing private"],
+               "annotations: a note that does not stop gives a warning, and the pull request still passes", out)
+        code, out, table = on_github(clean_head)
+        report(code == 0 and annotations_of(out) == [] and "| secrets | passed | 0 |" in table,
+               "annotations: a clean head gives none, and the summary says passed", out + table)
+        many_head = head_of("adds many env files", {"many/%d/.env" % n: "A=1\n" for n in range(14)})
+        code, out, table = on_github(many_head)
+        report(code == 1 and len(annotations_of(out)) == 10 and "4 more error finding(s) are not annotated" in out and "14" in table,
+               "annotations: no more than 10 errors are annotated (GitHub shows no more), the rest is counted and named", out)
+
+        # Off GitHub nothing is printed or written, whatever the files are called.
+        os.remove(summary_file)
+        code, out = pr(key_head)
+        report(code == 1 and annotations_of(out) == [] and not os.path.exists(summary_file),
+               "planted fault: annotations: outside GitHub no annotation is printed and no summary is written", out)
+        code, out = pr(key_head, GITHUB_ACTIONS="false")
+        report(code == 1 and annotations_of(out) == [], "planted fault: annotations: GITHUB_ACTIONS other than true prints no annotation", out)
+        code, out = pr(key_head, GITHUB_STEP_SUMMARY=summary_file)
+        report(code == 1 and annotations_of(out) == [] and "| secrets | stopped | 1 |" in open(summary_file, encoding="utf-8").read(),
+               "the summary needs only GITHUB_STEP_SUMMARY, the annotations need GITHUB_ACTIONS", out)
+        code, out = pr(key_head, AGENTBRAKES_FINDINGS_FILE=os.path.join(home, "elsewhere.jsonl"), GITHUB_ACTIONS="true")
+        report(code == 1 and not os.path.exists(os.path.join(home, "elsewhere.jsonl")),
+               "a findings file named by the workflow is not used (the runner names its own)", out)
+
+        # The escaping, on the functions and on a real run with hostile names.
+        rec = {"check": "secrets", "level": "error", "path": "a\n::error::X,b:c%d\r.py", "line": 7, "message": "m\n::error::Y%\r,:"}
+        line = rp.annotation(rec)
+        report("\n" not in line and "\r" not in line and line == "::error file=a%0A%3A%3Aerror%3A%3AX%2Cb%3Ac%25d%0D.py,line=7,title=AgentBrakes secrets::m%0A::error::Y%25%0D,:",
+               "planted fault: annotations: % CR LF are escaped in the message, and : , too in the properties", line)
+        if os.name != "nt":
+            for name, text, what in (("zz\n::error::INJECTED,b:c%d\nz.pem", "x\n", "sensitive-files"),
+                                     ("zz\n##[error]INJECTED\nz.test.js", "it.only('a', () => {});\n", "test-shortcuts"),
+                                     ("zz\n::error::INJECTED,b:c%d\nz.py", 'token = "%s"\n' % FAKE_TOKEN, "secrets")):
+                head = head_of("hostile name annotated " + what, {"src/" + name: text})
+                code, out, table = on_github(head)
+                found = annotations_of(out)
+                forged = [l for l in found if not annotation_form.match(l)]
+                report(code == 1 and len(found) == 1 and not forged and "AgentBrakes " + what in found[0] and "INJECTED" in found[0]
+                       and "\n" not in found[0] and "##[" not in out and FAKE_TOKEN not in out,
+                       "planted fault: annotations: a hostile file name cannot forge or add an annotation (%s)" % what, out)
+            hostile = head_of("hostile name in the summary", {"src/a|b`c<img src=x onerror=1>\n| forged | row |\n[l](http://x)@someone.pem": "x\n"})
+            code, out, table = on_github(hostile)
+            rows = [l for l in table.splitlines() if l.startswith("|")]
+            report(code == 1 and rows and all(r.count("|") == 5 for r in rows) and len(rows) == 5 and "<img" not in table and "`" not in table
+                   and "[l]" not in table and "@someone" not in table and "&#60;img" in table and table.count("<br>") == 0
+                   and all(l.startswith(("|", "###")) or not l for l in table.splitlines()),
+                   "planted fault: summary: a file name with | ` < [ @ and a newline breaks no row and adds no markup", table)
+        report(rp.markdown_text("a|b`c<d>e\nf") == "a&#124;b&#96;c&#60;d&#62;e f", "summary: Markdown text escaping of the pieces", rp.markdown_text("a|b`c<d>e\nf"))
+
+        # 4c. A pull request from a fork: the head's objects are fetched into the base repository (GitHub keeps them under
+        # refs/pull/N/head) and the workflow checks out the merge commit. The action only reads git objects.
+        fork_dir = os.path.join(home, "fork")
+        subprocess.run(["git", "clone", "-q", repo, fork_dir], env=env, capture_output=True)
+        with open(os.path.join(fork_dir, "src", "from_fork.py"), "w", newline="\n") as handle:
+            handle.write('token = "%s"\n' % FAKE_TOKEN)
+        for args in (["add", "-A"], ["commit", "-q", "--no-verify", "-m", "fork change"]):
+            subprocess.run(["git"] + args, cwd=fork_dir, env=env, capture_output=True)
+        git("fetch", "-q", fork_dir, "HEAD:refs/pull/1/head")
+        git("checkout", "-q", "--detach", base_sha)
+        git("merge", "-q", "--no-ff", "-m", "Merge pull request #1", "refs/pull/1/head")
+        merge_sha = git("rev-parse", "HEAD")[1]
+        git("checkout", "-q", "--detach", base_sha)
+        code, out, table = on_github(merge_sha)
+        report(code == 1 and "::error file=src/from_fork.py,line=1,title=AgentBrakes secrets::" in out and "stopped" in table,
+               "planted fault: fork: a secret added by a pull request from a fork is stopped and annotated on the merge commit", out)
+        code, out, table = on_github(merge_sha, AGENTBRAKES_BASE_SHA="", AGENTBRAKES_BASE_REF="", AGENTBRAKES_BASE="main")
+        report(code == 1, "fork: the base given as a branch name gives the same result", out)
+        code, out = pr(base_sha, base=base_sha)
+        report(code == 2, "fork: pull_request_target (the checkout is the base) is still refused with a message", out)
 
         git("checkout", "-q", "--detach", head_before)
         report(git("status", "--porcelain")[1] == "" and git("rev-parse", "HEAD")[1] == head_before

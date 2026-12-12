@@ -20,9 +20,17 @@ pull request): a pull request that loosens the checks, or that starts from an ol
 A file the base does not have yet means the defaults apply. The difference itself is taken from the fork point.
 Every line the checks print is neutralized: a line that starts with `::` is marked and `##[` is broken apart anywhere,
 so a hostile file name cannot start a workflow command in the log.
+Findings: each check also writes one JSON line per finding (check, level, path, line, message; never a secret's value)
+to a file this script names (AGENTBRAKES_FINDINGS_FILE, see checks/findings.py). The log text of the checks is not parsed.
+Only when GITHUB_ACTIONS is `true` this script prints, from those records, annotations (`::error file=...`) with the
+documented escaping of workflow commands (`%` `\r` `\n` in the message, also `:` and `,` in the properties), at most
+10 per level because GitHub shows no more per step. When GITHUB_STEP_SUMMARY names a file it appends a Markdown table
+(check, result, count, first findings) in which every file name is written as character references, so no name can
+break the table or add markup. A hostile file name is data in all of this, never part of a command.
 A check turned off with `"enabled": false` in that file does not run. INSURANCE_* variables of the caller are dropped
 (they would let a workflow skip a check). Exit code: 0 all passed, 1 a check stopped the pull request, 2 not set up right.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -36,6 +44,9 @@ CHECKS_DIR = os.path.join(os.path.dirname(HERE), "checks")
 KNOWN = {"secrets": ("secret_scan", "secret_scan.py"),
          "sensitive-files": ("sensitive_files", "sensitive_files.py"),
          "test-shortcuts": ("test_shortcuts", "test_shortcuts.py")}
+ANNOTATION_LIMIT = 10          # GitHub shows 10 annotations of each level per step
+SUMMARY_LIST = 5               # findings named in a row of the job summary
+LEVELS = ("error", "warning", "notice")
 ALIASES = {"secret_scan": "secrets", "secret-scan": "secrets", "sensitive_files": "sensitive-files", "test_shortcuts": "test-shortcuts"}
 
 
@@ -151,6 +162,95 @@ def neutralize(line):
     return line
 
 
+def clean_text(text, limit=500):
+    """A text that came from a check's data file: a string without control characters (a newline and a carriage return
+    stay: the escaping below handles them), and no lone surrogates that cannot be printed."""
+    text = text if isinstance(text, str) else str(text)
+    text = "".join("?" if (ord(c) < 32 and c not in "\r\n") or ord(c) == 127 else c for c in text)
+    return text[:limit].encode("utf-8", "replace").decode("utf-8", "replace")
+
+
+def escape_data(text):
+    """The message of a workflow command: `%`, carriage return and newline (the documented escaping)."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_property(text):
+    """A property of a workflow command (file, line, title): the same, and `:` and `,` as well."""
+    return escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+def read_findings(path, name):
+    """The records a check wrote, checked one by one: a line that is not valid is dropped, a value of a wrong type is
+    replaced. Returns [{"level", "path", "line", "message"}]."""
+    records = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return records
+    for raw in lines:
+        try:
+            item = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not item["path"]:
+            continue
+        line = item.get("line")
+        level = item.get("level")
+        records.append({"check": name, "level": level if level in LEVELS else "warning", "path": clean_text(item["path"], 1000),
+                        "line": line if isinstance(line, int) and not isinstance(line, bool) and 0 < line < 10 ** 9 else None,
+                        "message": clean_text(item.get("message", ""))})
+    return records
+
+
+def annotation(record):
+    props = ["file=" + escape_property(record["path"])]
+    if record["line"]:
+        props.append("line=%d" % record["line"])
+    props.append("title=" + escape_property("AgentBrakes " + record["check"]))
+    return "::%s %s::%s" % (record["level"], ",".join(props), escape_data(record["message"]))
+
+
+def print_annotations(records, used):
+    """Print the annotations of one check, within the budget of each level kept in `used`."""
+    for record in records:
+        if used[record["level"]] >= ANNOTATION_LIMIT:
+            used[record["level"] + "-more"] += 1
+            continue
+        used[record["level"]] += 1
+        say(annotation(record).replace("##[", "# #["))  # `##[` is read anywhere in a line, like in the output filter
+
+
+def markdown_text(text):
+    """A text as character references wherever Markdown or HTML could read something into it: every ASCII punctuation
+    mark but `/` and `-`, and a control character becomes a space. Rendered, it shows as it is; no name can add
+    markup, a link, a mention or a table cell."""
+    out = []
+    for char in text:
+        if ord(char) < 32 or ord(char) == 127:
+            out.append(" ")
+        elif char in "/-" or not (char.isascii() and not char.isalnum() and not char.isspace()):
+            out.append(char)
+        else:
+            out.append("&#%d;" % ord(char))
+    return "".join(out)
+
+
+def summary_table(rows):
+    """rows: [(check, result, records)] -> Markdown."""
+    lines = ["### AgentBrakes pull request check", "", "| Check | Result | Findings | First findings |", "| --- | --- | --- | --- |"]
+    for name, result, records in rows:
+        stops = [r for r in records if r["level"] == "error"]
+        notes = [r for r in records if r["level"] != "error"]
+        count = str(len(stops)) + (" (+%d note%s)" % (len(notes), "" if len(notes) == 1 else "s") if notes else "")
+        shown = [markdown_text("%s:%d" % (r["path"], r["line"]) if r["line"] else r["path"]) for r in (stops + notes)[:SUMMARY_LIST]]
+        if len(records) > SUMMARY_LIST:
+            shown.append("and %d more" % (len(records) - SUMMARY_LIST))
+        lines.append("| %s | %s | %s | %s |" % (markdown_text(name), markdown_text(result), count, "<br>".join(shown)))
+    return "\n".join(lines) + "\n"
+
+
 def run_child(command, cwd, env):
     """Run a check, show its output line by line with `neutralize`, return its exit code."""
     done = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -201,14 +301,36 @@ def main():
             return fail_setup("the settings file cannot be read")
         enabled = done.stdout.split()
         stopped = []
+        rows = []
+        used = {"error": 0, "warning": 0, "notice": 0, "error-more": 0, "warning-more": 0, "notice-more": 0}
+        on_github = env.get("GITHUB_ACTIONS", "") == "true"
         for name in picked:
             step, script = KNOWN[name]
             if step not in enabled:
                 say("· [agentbrakes] %s is turned off in the settings (steps.%s)" % (name, step))
+                rows.append((name, "turned off", []))
                 continue
             sys.stdout.flush()
-            if run_child(py + [os.path.join(CHECKS_DIR, script)], view, child):
+            findings_file = os.path.join(tmp, "findings-%s.jsonl" % name)
+            code = run_child(py + [os.path.join(CHECKS_DIR, script)], view, dict(child, AGENTBRAKES_FINDINGS_FILE=findings_file))
+            records = read_findings(findings_file, name)
+            if code:
                 stopped.append(name)
+            rows.append((name, "stopped" if code else "passed", records))
+            if on_github:
+                print_annotations(records, used)
+        if on_github:
+            for level in LEVELS:
+                if used[level + "-more"]:
+                    say("· [agentbrakes] %d more %s finding(s) are not annotated (GitHub shows %d per level); see the summary and the log"
+                        % (used[level + "-more"], level, ANNOTATION_LIMIT))
+        summary = env.get("GITHUB_STEP_SUMMARY", "")
+        if summary:
+            try:
+                with open(summary, "a", encoding="utf-8", newline="\n") as handle:
+                    handle.write(summary_table(rows) + "\n")
+            except OSError:
+                pass
         if stopped:
             say("✗ [agentbrakes] %d of %d check(s) stopped this pull request: %s" % (len(stopped), len(picked), ", ".join(stopped)))
             return 1

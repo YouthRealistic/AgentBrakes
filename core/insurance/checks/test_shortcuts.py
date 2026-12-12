@@ -40,6 +40,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import insurance_config as cfg  # noqa: E402
+from findings import emit  # noqa: E402
 from pathtext import plain, unquote_git  # noqa: E402
 
 KINDS = {
@@ -126,7 +127,7 @@ def count(patterns, text):
     return sum(len(p.findall(text)) for p in patterns)
 
 
-def check(changes, deleted, settings):
+def check(changes, deleted, settings, found=None):
     """(blocking findings, warnings), each a list of text lines. `changes` is the output of `parse_diff`."""
     tests = [re.compile(rx) for rx in settings.get("test_paths", [])]
     code = [re.compile(rx) for rx in settings.get("code_paths", [])]
@@ -150,17 +151,23 @@ def check(changes, deleted, settings):
             where = [str(n) for n, t in added if count(patterns, t)][:5]
             line = "%s:%s %s (%d more)" % (plain(path), ",".join(where), WHAT[kind], grown)
             (stops if kind in block else notes).append(line)
+            if found is not None:
+                found.append(("error" if kind in block else "warning", path, int(where[0]) if where else None, "%s (%d more)" % (WHAT[kind], grown)))
         if is_test and ("removed_asserts" in block or "removed_asserts" in warn):
             patterns = compiled["removed_asserts"]
             fewer = sum(count(patterns, t) for t in removed) - sum(count(patterns, t) for _, t in added)
             if fewer > 0:
                 line = "%s: %d assertion%s fewer than before" % (plain(path), fewer, "" if fewer == 1 else "s")
                 (stops if "removed_asserts" in block else notes).append(line)
+                if found is not None:
+                    found.append(("error" if "removed_asserts" in block else "warning", path, None, "%d assertion%s fewer than before" % (fewer, "" if fewer == 1 else "s")))
     if "deleted_test_file" in block or "deleted_test_file" in warn:
         for path in deleted:
             if any(rx.search(path) for rx in tests) and not any(rx.search(path) for rx in exempt):
                 line = "%s: a test file is deleted" % plain(path)
                 (stops if "deleted_test_file" in block else notes).append(line)
+                if found is not None:
+                    found.append(("error" if "deleted_test_file" in block else "warning", path, None, "a test file is deleted"))
     return stops, notes
 
 
@@ -171,7 +178,11 @@ def main():
     if diff is None:
         print("✗ [test_shortcuts] git could not show the staged changes")
         return 1
-    stops, notes = check(parse_diff(diff), deleted_files(), settings)
+    found = []
+    stops, notes = check(parse_diff(diff), deleted_files(), settings, found)
+    let_through = bool(stops) and os.environ.get("INSURANCE_ALLOW_TEST_SHORTCUTS") == "1"
+    for level, path, line, message in found:
+        emit("test-shortcuts", "warning" if let_through else level, path, line, message)
     for line in notes:
         print("! [test_shortcuts] note: " + line)
     if stops and os.environ.get("INSURANCE_ALLOW_TEST_SHORTCUTS") == "1":

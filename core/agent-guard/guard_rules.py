@@ -75,9 +75,14 @@ RULES = {
     "AG-SELF-PLUGIN-OFF": ("deny", "self-protection", "turns off or removes the guard's own plugin (claude plugin disable, uninstall, marketplace remove)"),
     "AG-SELF-INSTALLER": ("ask", "self-protection", "runs an installer that approves the gates (the owner should see this)"),
     "AG-SELF-INSURANCE-STATE": ("deny", "self-protection", "touches the insurance's own files in the git folder (baseline key, stop journal, bytecode folder)"),
-    "AG-SELF-AGENT-SETTINGS": ("ask", "self-protection", "changes the agent settings that register the hook, or the MCP servers it can start (.mcp.json, .vscode/mcp.json, .cursor/mcp.json, ~/.claude.json, the Windsurf and Claude Desktop configs)"),
+    "AG-SELF-AGENT-SETTINGS": ("ask", "self-protection", "changes the agent settings that register the hook, or the MCP servers it can start (.mcp.json, .vscode/mcp.json, .cursor/mcp.json, ~/.claude.json, ~/.claude/remote-settings.json, the machine-level managed-settings.json, managed-settings.d/ and managed-mcp.json, the Windsurf and Claude Desktop configs)"),
+    "AG-SELF-AGENT-NO-HOOKS": ("ask", "self-protection", "starts Claude Code in a way that skips the hooks or the permission checks (--bare, --safe-mode, --restricted, --settings, --dangerously-skip-permissions, --permission-mode bypassPermissions)"),
     "AG-SELF-INSURANCE-CONFIG": ("ask", "self-protection", "changes a file named insurance.config.json (the settings of the checks), in any folder"),
     "AG-CHECKCFG-EDIT": ("ask", "check-config", "changes the settings of a linter, type check, test run or CI"),
+    # --- MCP tool calls (ask) ------------------------------------------------------------------
+    "AG-MCP-SQL-DESTRUCTIVE": ("ask", "sql", "an MCP tool call carries destructive SQL (DROP, TRUNCATE, DELETE with no WHERE, ALTER ... DROP) in an argument"),
+    "AG-MCP-IRREVERSIBLE": ("ask", "irreversible", "an MCP tool whose name says it destroys or publishes (delete, drop, destroy, remove, purge, wipe, truncate, reset, archive, publish); names that start with get, list, search or read pass"),
+    "AG-MCP-PROTECTED-WRITE": ("ask", "self-protection", "an MCP tool that writes names a protected path in an argument (the guard's own files, the agent settings, the git hooks, a check configuration)"),
     # --- secrets -------------------------------------------------------------------------------
     "AG-SECRET-READ": ("ask", "secrets-read", "reads a file that holds secrets"),
     "AG-SECRET-KEY-READ": ("deny", "secrets-read", "reads the key that protects the list of known secret findings"),

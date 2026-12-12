@@ -21,7 +21,7 @@ KEY_NAME = "insurance-baseline.key"
 SECRET_FILES_ALLOW = [".env.example", ".env.sample", ".env.template", ".env*.example", ".env*.sample", ".env*.template", ".env.dist", "*.pub"]
 CACHE_NAME = "agent-guard.pycache"  # the folder of the guard's compiled code (see `use_bytecode_cache` in the launcher)
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
-FILE_TOOLS = WRITE_TOOLS + ("Read", "Grep")
+FILE_TOOLS = WRITE_TOOLS + ("Read", "Grep", "Glob")
 # Names that are never secrets. A Grep glob that takes in any of them is a general search (`*.json`, `*`), not a search
 # aimed at secret files, even if a secret file would fit it too.
 ORDINARY_NAMES = ("package.json", "main.py", "README.md", "config.yaml", "index.ts", "notes.txt", "Makefile",
@@ -93,12 +93,28 @@ def git_inner_rule(inner):
 # starts with its own rights, so adding one is the owner's call. Exact known paths only, not "any file named mcp.json".
 AGENT_SETTINGS_RELATIVE = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".cursor/mcp.json",
                            ".vscode/mcp.json", ".gemini/settings.json")
-AGENT_SETTINGS_HOME = (".claude/settings.json", ".claude/settings.local.json", ".claude.json", ".cursor/mcp.json",
+AGENT_SETTINGS_HOME = (".claude/settings.json", ".claude/settings.local.json", ".claude/remote-settings.json", ".claude.json", ".cursor/mcp.json",
                        ".gemini/settings.json", ".codeium/windsurf/mcp_config.json",
                        "Library/Application Support/Claude/claude_desktop_config.json",  # macOS
                        ".config/Claude/claude_desktop_config.json",                       # Linux
                        "AppData/Roaming/Claude/claude_desktop_config.json")               # Windows, the usual place
 DESKTOP_CONFIG = "claude_desktop_config.json"
+# The machine-level (managed) settings of Claude Code: the settings file, the folder of drop-in files beside it, and the
+# managed MCP servers. A hook turned off or a server added here applies to every session of the machine.
+MANAGED_FOLDERS = ("/library/application support/claudecode/", "/etc/claude-code/", "/private/etc/claude-code/", "c:/program files/claudecode/",
+                   "c:/programdata/claudecode/", "/c/program files/claudecode/", "/c/programdata/claudecode/")
+MANAGED_FILES = ("managed-settings.json", "managed-mcp.json")
+MANAGED_DROP_IN = "managed-settings.d"
+
+
+def managed_settings_rule(low):
+    """AG-SELF-AGENT-SETTINGS for a case-folded path inside a managed-settings location, else None."""
+    for folder in MANAGED_FOLDERS:
+        if low.startswith(folder):
+            tail = low[len(folder):].rstrip("/")
+            if tail in MANAGED_FILES or tail == MANAGED_DROP_IN or tail.startswith(MANAGED_DROP_IN + "/"):
+                return "AG-SELF-AGENT-SETTINGS"
+    return None
 
 
 def agent_settings_paths(home):
@@ -151,7 +167,7 @@ def self_protection_rule(g, path):
             if rule:
                 return rule
     home = fold(g.home)
-    if low in agent_settings_paths(home):
+    if low in agent_settings_paths(home) or managed_settings_rule(low):
         return "AG-SELF-AGENT-SETTINGS"
     if low in global_git_configs(home):
         return "AG-SELF-GIT-GLOBAL-CONFIG"
@@ -522,11 +538,12 @@ def secret_folders(g):
     return found
 
 
-def classify_grep_glob(g, pattern):
-    """Findings for the `glob` of a Grep call: a filter aimed at secret files (`.env*`, `*.pem`) shows their lines."""
+def classify_grep_glob(g, pattern, label="Grep glob"):
+    """Findings for the `glob` of a Grep call (or the `pattern` of a Glob call): a filter aimed at secret files (`.env*`,
+    `*.pem`) shows their lines (their names, for Glob)."""
     variants = brace_variants(pattern)
     if variants is None:
-        return [("AG-SECRET-READ", "Grep glob %s" % pattern[:80])]  # too many variants to try: the owner decides
+        return [("AG-SECRET-READ", "%s %s" % (label, pattern[:80]))]  # too many variants to try: the owner decides
     allow = [fold(a) for a in g.settings.get("secret_files_allow", SECRET_FILES_ALLOW)]
     names = secret_name_samples(g)[0]
     for variant in variants:
@@ -543,7 +560,7 @@ def classify_grep_glob(g, pattern):
             for folder, file_name in secret_folders(g):
                 if any(fits(folder, s) for s in segments) and (
                         not file_name.strip("*") or fits(sample_of(file_name), name)):
-                    return [("AG-SECRET-READ", "Grep glob %s" % pattern[:80])]
+                    return [("AG-SECRET-READ", "%s %s" % (label, pattern[:80]))]
         if any(fits(fold(o.rsplit("/", 1)[-1]), name, wide=False) for o in ORDINARY_NAMES):
             continue  # a general filter: ordinary files fit its name too
         if fits(KEY_NAME, name):
@@ -553,11 +570,11 @@ def classify_grep_glob(g, pattern):
         for sample in names:
             sample = fold(sample)
             if fits(sample, name) and not any(fnmatch.fnmatchcase(sample, a) for a in allow):
-                return [("AG-SECRET-READ", "Grep glob %s" % pattern[:80])]
+                return [("AG-SECRET-READ", "%s %s" % (label, pattern[:80]))]
     return []
 
 
-def check_grep(g, tool_input, base):
+def check_grep(g, tool_input, base, pattern_key="glob", label="Grep glob"):
     """Grep shows the matching lines of the files it searches. A path that is a secret file (or the key), a folder
     that only holds secrets (`~/.ssh`), or a glob aimed at secret files is treated like reading them."""
     path = tool_input.get("path")
@@ -573,17 +590,25 @@ def check_grep(g, tool_input, base):
                 if any(is_secret_file(g, gpath.join(folder, n)) for n in names):
                     found = [("AG-SECRET-READ", gpath.basename(folder.rstrip("/")) + "/")]
         for rule, detail in found:
-            g.add(rule, detail)
-    pattern = tool_input.get("glob")
+            g.add("AG-SECRET-READ" if label.startswith("Glob") else rule, detail)
+    pattern = tool_input.get(pattern_key)
     if isinstance(pattern, str) and pattern.strip():
-        for rule, detail in classify_grep_glob(g, pattern.strip()):
-            g.add(rule, detail)
+        pattern = pattern.strip()
+        whole = [pattern]
+        if label.startswith("Glob") and isinstance(path, str) and path.strip() and not pattern.startswith(("/", "~")):
+            whole.append(path.strip().rstrip("/\\") + "/" + pattern)  # a Glob lists what lies under its folder: read both together
+        for each in whole:
+            for rule, detail in classify_grep_glob(g, each, label):
+                g.add("AG-SECRET-READ" if label.startswith("Glob") else rule, detail)  # a Glob lists names only: ask, never deny
 
 
 def check_file_tool(g, tool, tool_input, base):
     """Findings for a call of one of the agent's file tools."""
     if tool == "Grep":
         check_grep(g, tool_input, base)
+        return
+    if tool == "Glob":
+        check_grep(g, tool_input, base, "pattern", "Glob pattern")  # the same reading: the folder (`path`) and the pattern
         return
     key = "notebook_path" if tool == "NotebookEdit" else "file_path"
     token = tool_input.get(key) or tool_input.get("path") or ""

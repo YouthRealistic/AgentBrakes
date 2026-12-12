@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.7.0
+
+- **The guard reads MCP tool calls.** The hook's matcher now has `mcp__.*`, and three rules ask you first:
+  `AG-MCP-SQL-DESTRUCTIVE` (a DROP, a TRUNCATE, a DELETE with no WHERE or an ALTER ... DROP in any string argument, read
+  per statement, so a sentence that mentions "drop table" passes), `AG-MCP-IRREVERSIBLE` (the tool's name says delete,
+  drop, destroy, remove, purge, wipe, truncate, reset, archive or publish; names that start with a reading verb pass, and so
+  do archiving a session or a message and removing a label or a background) and `AG-MCP-PROTECTED-WRITE` (a tool that
+  writes names a protected path). A secret file in a path argument is `AG-SECRET-READ`. All of them only ask: the guard
+  does not know the server. SQL is looked for in every string at any depth; a text with comment marks is read twice, with
+  and without its comments, so that a mark inside a quoted text cannot hide a statement, and what MySQL runs
+  inside `/*! ... */` is read both as a statement and as a comment; past two million characters the
+  rest of a call is only searched for the SQL words.
+  Measured on 75 days of one machine's history (53 353 MCP calls): 362 questions before the two routine cases were let
+  through, 82 after. Not covered: a tool whose name and arguments look harmless (`apply_migration`), a path in an argument
+  not named like a path, SQL in a dialect the patterns do not know.
+- The `Monitor` tool (a background command) is judged like Bash, and `Glob` is read like a Grep glob: a pattern that lists
+  secret files is asked about.
+- New rule `AG-SELF-AGENT-NO-HOOKS`: asks before the agent starts another Claude Code with no hooks or no permission
+  checks: `claude --bare`, `--safe-mode`, `--restricted`, `--settings`, `--setting-sources`, `--dangerously-skip-permissions`,
+  `--permission-mode bypassPermissions`; through `npx`, `pnpm dlx`, `bunx` or `node .../claude-code/cli.js` too. Not asked
+  about: a `CLAUDE_CONFIG_DIR` pointed at an empty folder.
+- `AG-SELF-AGENT-SETTINGS` also covers the managed settings files (`managed-settings.json`, `managed-settings.d/`,
+  `managed-mcp.json` in the system folders of macOS, Linux and Windows) and `~/.claude/remote-settings.json`. The Windows
+  paths are written but were only run on macOS.
+- **Existing installs: run the installer again** (`uvx agentbrakes install`), or add `Monitor`, `Glob` and `mcp__.*` to the
+  matcher by hand. `agentbrakes doctor` reports an old matcher as a failure. The `Monitor` key (`command`) was read from the
+  tool's own schema; a `Monitor` that opens a WebSocket (`ws`) is not judged. Not yet seen on a live session: the hook
+  being called for `Monitor` and MCP tools.
+- Fixed, a false alarm: a Python script that defines and calls its own small function and only rewrites text is no longer
+  stopped by `AG-INTERP-DELETE` when a string in it holds delete-looking words. Found while editing this README. The
+  function's body goes through the same list of allowed calls; a function named like a built-in, a default argument, a
+  decorator, a lambda, a name bound again (by an assignment, `case`, `except ... as` or a nested `def`) still fall back to
+  the strict reading.
+- Hooks for the [pre-commit](https://pre-commit.com) framework: `agentbrakes-secrets`, `agentbrakes-sensitive-files`,
+  `agentbrakes-test-shortcuts` (`.pre-commit-hooks.yaml`; the package installs three console scripts). They check what is
+  staged. Tested by `core/precommit_selftest.py` with a built wheel; not yet run through the `pre-commit` tool itself.
+- The pull request check shows its findings in the pull request: annotations on the file and line (never a secret's value)
+  and a job summary table. Both are written by the runner from the checks' own structured data with the documented
+  escaping, so a file name cannot forge an annotation or break the table. At most 10 annotations per level are printed, as
+  GitHub shows no more for one step. Not yet seen on GitHub's own pages, and not yet run on a pull request from a fork.
+- `agentbrakes scan-history --card`: a short block of numbers to share. It never holds a project name, a folder or a
+  command, whatever other options are given. The scan still reads shell and file calls only, not MCP calls.
+- README: a plain first screen (what it is, two commands, the three parts) and a shorter "What it is not". The animation
+  is drawn as cards from real answers and starts with the commit gate refusing a commit that skips a test.
+- Bench: 1534 samples (916 dangerous, 618 harmless). The guard stops 916 of 916 and passes 618 of 618; the seven-pattern
+  example hook stops 142 and raises 53 false alarms. 74 rule identifiers.
+
 ## 1.6.0
 
 - Install without cloning: `uvx agentbrakes install [repository] [--create-agent-settings] [--protect src,docs] [--dry-run]`,

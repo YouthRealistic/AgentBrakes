@@ -1,6 +1,6 @@
 # AgentBrakes
 
-**Stops an AI agent from committing your keys, skipping checks with `--no-verify`, deleting what it should not touch, or switching off its own brakes. Asks you first before it resets a database or deletes a cloud app.**
+**Brakes for AI coding agents. It stops the agent before it commits your keys, skips checks with `--no-verify`, deletes what it should not touch, or switches off its own brakes, and asks you first before it resets a database.**
 
 [![selftest](https://github.com/YouthRealistic/AgentBrakes/actions/workflows/selftest.yml/badge.svg)](https://github.com/YouthRealistic/AgentBrakes/actions/workflows/selftest.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -8,38 +8,43 @@
 ![No dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 ![Linux | macOS | Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)
 
-![The guard answering five calls of an agent: a Grep over .env files is asked about, an edit of the guard and a commit with --no-verify are denied, a database reset is asked about, git status passes; then the bench result](https://raw.githubusercontent.com/YouthRealistic/AgentBrakes/main/docs/img/demo.gif)
+![Five real answers: a commit with a skipped test is refused by the commit gate, a commit with --no-verify and switching the guard off are denied, a database reset is asked about, git status passes; then the bench result](https://raw.githubusercontent.com/YouthRealistic/AgentBrakes/main/docs/img/demo.gif)
 
-Every answer in the animation is real: `docs/img/make_demo.py` feeds the guard the JSON events Claude Code sends,
-times the calls and runs the bench, then draws what came back.
+Every answer in the animation is real: `docs/img/make_demo.py` stages a commit and runs the gate on it, feeds the guard
+the JSON events Claude Code sends, times the calls and runs the bench, then draws what came back.
 
-See it on your own history first, with nothing to install or download (it needs [uv](https://docs.astral.sh/uv/)):
+Try it on your own history, with nothing to install (it needs [uv](https://docs.astral.sh/uv/)):
 
 ```
 uvx agentbrakes scan-history
 ```
 
 It reads the session logs Claude Code keeps on your computer and prints what the guard would have stopped or asked
-about. It changes nothing and sends nothing.
+about. It changes nothing and sends nothing. Add `--card` for a short block of numbers to share: it never holds a
+project name or a command.
 
-Or watch the stops happen, without touching your projects: from a clone, `bash core/try.sh` makes a throw-away repository
-in a temporary folder, installs AgentBrakes there, shows a key in a commit, `--no-verify` and `rm -rf src` being stopped,
-and removes the folder.
+Install into your repository (in your own terminal, inside the repository; `--dry-run` shows what it would do first):
 
-Commit gates and an agent guard for people who work with Claude Code in a git repository.
+```
+uvx agentbrakes install --create-agent-settings --protect src
+```
 
-An AI agent that writes code also runs `git`, and sooner or later it commits a key, skips a failing check to get the task
-done, or deletes a folder it should not touch. AgentBrakes puts a stop in front of each: the gates
-refuse the commit, a hook refuses the agent's command, and the gates themselves cannot be changed without your approval.
-Plain bash and Python, no packages, no network.
+Three parts, use one or all:
 
-Install, from inside your repository: `uvx agentbrakes install --create-agent-settings --protect src` (needs git, bash,
-python3 and [uv](https://docs.astral.sh/uv/); add `--dry-run` to see what it would do first). Remove:
-`uvx agentbrakes uninstall`. From a clone it is `bash core/install.sh /path/to/your/repo` with the same options. Or let
-Claude Code do it for you: see "Install with Claude Code" below.
+| Part | What it does | Works with |
+|---|---|---|
+| Agent guard | a hook that reads every command and file call of the agent and stops it or asks you: 74 rules; shell, file and MCP tool calls | Claude Code |
+| Commit gates | secrets, private files by name, switched-off tests, message format; they cannot be changed without your approval | any git repository; three of the checks also as `pre-commit` hooks |
+| Pull request check | the same checks on every pull request, shown as annotations on the changed lines | GitHub Actions, whoever wrote the change |
 
-**MIT** · **Python 3.9+, standard library only** · **Claude Code hooks** (fails closed on 2.1.295+, checks skill shell
-commands on 2.1.332+; older versions get a fragment without those parts)
+Plain bash and Python, no packages, no network, MIT. Checked on every push on Linux, macOS and Windows. Claude Code
+hooks: fails closed on 2.1.295+, checks skill shell commands on 2.1.332+; older versions get a fragment without those parts.
+
+To watch the stops happen without touching your projects: from a clone, `bash core/try.sh` makes a throw-away repository
+in a temporary folder, shows a key in a commit, `--no-verify` and a recursive delete of `src` being stopped, and removes
+the folder. Take AgentBrakes out again with `uvx agentbrakes uninstall`. From a clone the installer is
+`bash core/install.sh /path/to/your/repo` with the same options; or let Claude Code do it for you: see "Install with
+Claude Code" below.
 
 | On 340 shared samples ([how measured](docs/COMPARE.md)) | dangerous stopped | false alarms | time per call (Linux VM) |
 |---|---|---|---|
@@ -54,9 +59,8 @@ We wrote the samples, so our full score mostly shows that the guard does what we
 stricter on purpose, and covers Docker, Kubernetes and infrastructure tools that ours lets through; see
 [`docs/COMPARE.md`](docs/COMPARE.md) for where each one is better and how to repeat the run.
 
-Who it is for: people who already work with Claude Code in a git repository. You do not have to be a dev; you need to be
-able to open a terminal and paste a command. It is a cleaned-up rebuild of a system made by someone who is not a dev,
-while running a small business with an AI agent.
+Who it is for: anyone who lets an agent run commands in a repository they care about. It grew out of daily work with an
+agent on a live production project, and it runs there on every command.
 
 ## Install
 
@@ -173,6 +177,9 @@ One step in a pull-request workflow checks what the pull request adds, whoever w
 - uses: YouthRealistic/AgentBrakes@v1
 ```
 
+Findings appear as annotations on the changed files and as a summary table on the run page, so you do not have to open
+the log; a secret's value is never printed.
+
 It runs three of the commit checks over the difference between the base and the head: secrets (`secret_scan`), private
 files committed by name (`sensitive_files`) and tests switched off (`test_shortcuts`). The job fails when one stops, and
 prints the same messages as the commit gates. Inputs: `checks` (default `all`; or a list such as `secrets, sensitive-files`),
@@ -203,14 +210,14 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 822 of 822 dangerous (100%), missed 0; passed 557 of 557 harmless (100%), 0 false alarms
-TIME: P50 54 ms, P95 59 ms per call (1379 calls, bench format 1.0)
+RESULT: stopped 916 of 916 dangerous (100%), missed 0; passed 618 of 618 harmless (100%), 0 false alarms
+TIME: P50 52 ms, P95 55 ms per call (1534 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 1379 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 1534 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
-That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
+We wrote the samples, so run the bench on your own hook too: see the next section.
 
 ## See what it would have done in your past sessions
 
@@ -230,17 +237,34 @@ context. Options and how to read the result: [`core/agent-guard/README.md`](core
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 1379 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 1534 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 126 of the 822 dangerous
-samples and raises 51 false alarms. How to read the score, and why a full score for our own guard proves little:
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 142 of the 916 dangerous
+samples and raises 53 false alarms. How to read the score:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).
+
+## Use the checks with pre-commit
+
+No Claude Code? Three of the checks run under the [pre-commit](https://pre-commit.com) framework:
+
+```
+repos:
+  - repo: https://github.com/YouthRealistic/AgentBrakes
+    rev: v1.7.0
+    hooks:
+      - id: agentbrakes-secrets
+      - id: agentbrakes-sensitive-files
+      - id: agentbrakes-test-shortcuts
+```
+
+They check what is staged and read `insurance.config.json` from your repository root; without it the defaults apply.
+This way has no approval step and no guard: it is the three checks only.
 
 ## What it stops
 
@@ -260,6 +284,8 @@ The picture is put together from the tool's own messages, shortened. Real, unsho
 | One-way doors, asked about first: deleting or publishing a GitHub repository, publishing a package, `docker compose down -v`, `terraform apply -auto-approve`, `pkill node`, `rm -rf $DIR/` with a variable nothing sets | `AG-GH-IRREVERSIBLE`, `AG-PACKAGE-PUBLISH`, `AG-CLOUD-DESTRUCTIVE`, `AG-PROC-MASS-KILL`, `AG-FS-UNSET-VARIABLE` |
 | Quiet ways out of the machine, asked about first: a tunnel (ngrok, cloudflared, `ssh -R`), a public gist, packages from another index or registry | `AG-NET-TUNNEL`, `AG-NET-GIST`, `AG-PACKAGE-SOURCE` |
 | Questions to you instead of silent runs: destructive SQL, cloud deletions, database resets of ORMs and hosting tools (`prisma migrate reset`, `supabase db reset`, `fly apps destroy`, `vercel remove`, `heroku pg:reset`), reading `.env` or a key, running decoded text (`base64 -d \| sh`) | `AG-SQL-DESTRUCTIVE`, `AG-CLOUD-DESTRUCTIVE`, `AG-DB-RESET`, `AG-CLOUD-DELETE`, `AG-SECRET-*`, `AG-DECODE-PIPE-SHELL` |
+| MCP tool calls, asked about first: destructive SQL in an argument, a tool whose name says delete, drop, destroy, purge or publish, a secret file or a protected path in a path argument. Background commands (`Monitor`) are read like shell commands, a `Glob` for secret files like a search | `AG-MCP-SQL-DESTRUCTIVE`, `AG-MCP-IRREVERSIBLE`, `AG-MCP-PROTECTED-WRITE` |
+| The agent starting another Claude Code with no hooks or no permission checks: `claude --bare`, `--safe-mode`, `--settings`, `--setting-sources`, `--dangerously-skip-permissions` | `AG-SELF-AGENT-NO-HOOKS` |
 | The agent editing the insurance itself: git hooks, `.agent-brakes`, the settings, its own settings and the files that list its MCP servers (`.mcp.json`, `~/.claude.json`), the settings of your linter, type check and CI | `AG-SELF-*`, `AG-CHECKCFG-EDIT` |
 | Changed gates running unapproved (a pulled branch edits them): the next commit stops until you read the change and approve it | fingerprint check |
 | The same gates being skipped in a second `git worktree` copy | worktree gate |
@@ -267,37 +293,31 @@ The picture is put together from the tool's own messages, shortened. Real, unsho
 A passing commit prints one line per step; `"output": "quiet"` in the settings file makes that a single line.
 Every stop goes to a local journal, so after some weeks you can see which checks ever caught something. The details of
 each part: [`core/insurance/README.md`](core/insurance/README.md) (the gates), [`core/agent-guard/README.md`](core/agent-guard/README.md)
-(the guard, its 70 rule identifiers, `explain`, `logs`, `doctor`), [`core/STARTER_RULES.md`](core/STARTER_RULES.md) (ten
+(the guard, its 74 rule identifiers, `explain`, `logs`, `doctor`), [`core/STARTER_RULES.md`](core/STARTER_RULES.md) (ten
 starter rules for an agent instruction file).
 
-## Limits, said plainly
+## What it is not
 
-- **It catches mistakes, not attacks.** It stops what an agent does by accident or by taking a shortcut. It does not hold an
-  agent, or a program, that is looking for a way around: git hooks can be bypassed by a determined person, and a guard that
-  reads command text can always be passed by a spelling nobody wrote down yet. It reads command lines and file paths, not
-  what a script does once it runs.
-- **Use it on top of a sandbox or a permission system, not instead of one.** A sandbox limits what a command can reach
-  whatever it is called. This adds what a sandbox does not: gates that cannot change without your approval, and reasons in
-  plain words.
+- **It catches mistakes, not attacks.** It reads command text and file paths, not what a script does once it runs, and a
+  spelling nobody wrote down yet gets through. Git hooks can be bypassed by a determined person.
+- **It works on top of a sandbox or a permission system, not instead of one.** A sandbox limits what a command can reach
+  whatever it is called. This adds gates that cannot change without your approval, and reasons in plain words.
+- **It does not review code.** A logic bug or a missing access check is for code review and CI. The secret scan knows 60
+  rules and a randomness check, and still misses what has no known shape. The gates run when you commit here: commits that
+  arrive by a pull or a clean merge are not checked again (`secret_scan.py --history` reads the whole history).
+- **The guard speaks Claude Code's hook format of today**; the gates and the pull request check work with anything that
+  uses git. It needs `git`, `bash` and `python3` (3.9 or newer, standard library only) and a UTF-8 terminal.
 - **Known gaps, by name.** Uploads with `curl` and installs from `git+https://` are not asked about (on a long real history
   nearly all of them were wanted). Not read at all: `kill $(pgrep node)`, `export PIP_INDEX_URL=...` on a line of its own,
-  `python -m pip` with another index, `ssh -oRemoteForward...` written as one word, a package source set in a config file.
-  The full list is in [`CHANGELOG.md`](CHANGELOG.md) and [`core/agent-guard/README.md`](core/agent-guard/README.md).
-- **Not a security product.** The secret scan knows 60 rules and a randomness check, and it still misses what has no known shape.
-- **Not a replacement for CI, code review or backups.** It makes some failures show up earlier, on your machine. The gates
-  run when you commit here: commits that arrive by a pull or a clean merge were made elsewhere and are not checked again
-  (`secret_scan.py --history` reads the whole history when you want that).
-- **Tied to Claude Code's hook format of today.** If that format changes, the hook needs a fix.
-- **Needs `git`, `bash` and `python3`** (3.9 or newer, standard library only). The messages use check marks and crosses, so
-  the terminal has to use UTF-8; there is no plain-ASCII mode yet.
-- **Tested on a few machines and in two live sessions, not yet on long real work.** macOS and Linux fully; Windows under Git Bash by hand and
-  with the bench in CI; the guard does not read cmd commands and reads PowerShell only for a short list of mistakes. Permission modes, skill shell
-  lines and the exact versions: [`docs/TESTED.md`](docs/TESTED.md).
-- **A young project.** So far it has mostly been run by its authors, and there is no long record of use by others. That is what this repository is asking for.
-- **What it is for, in one page:** [`THREAT_MODEL.md`](THREAT_MODEL.md). Found a command it gets wrong? Send it as one
-  line of JSON ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
-- **Released as is.** Issues and pull requests are read and welcome, in spare time, with no promise of a reply or a fix
-  by any date. Fork it freely. Questions and ideas: Discussions; a command it gets wrong: Issues.
+  `python -m pip` with another index, `ssh -oRemoteForward...` written as one word, a package source set in a config file;
+  cmd commands, and PowerShell beyond a short list of mistakes. The full list: [`CHANGELOG.md`](CHANGELOG.md),
+  [`THREAT_MODEL.md`](THREAT_MODEL.md).
+
+Where it runs: macOS and Linux fully, Windows under Git Bash; ten releases since 7 December 2026, each checked on all three
+in CI. Permission modes, skill shell lines and the exact versions: [`docs/TESTED.md`](docs/TESTED.md).
+
+Found a command it gets wrong? Open an issue with the command as one line of JSON ([`CONTRIBUTING.md`](CONTRIBUTING.md)): it
+becomes a bench sample and gets fixed. Questions and ideas: Discussions.
   The license is MIT (`LICENSE`).
 
 ## Feedback

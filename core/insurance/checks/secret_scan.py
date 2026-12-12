@@ -30,6 +30,7 @@ from collections import namedtuple
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import insurance_config as cfg  # noqa: E402
+from findings import emit  # noqa: E402
 import secret_rules as sr  # noqa: E402
 from pathtext import plain  # noqa: E402
 
@@ -368,12 +369,15 @@ def run_gate(scanner, settings, base_override):
         if problem:
             print("  note: " + problem)
         show_list(new, lambda f: "  · %s, line %d: %s" % (plain(f.path), f.line, label(f.rule)))
+        for f in new:
+            emit("secrets", "error", f.path, f.line, "possible secret, rule %s (the value is not shown)" % label(f.rule))
         advice()
         return 1
     note = ", %d known from the baseline not counted" % len(found) if found else ""
     extra = ", %d skipped as binary or large" % skipped if skipped else ""
     for path in getattr(scanner, "too_large", [])[:10]:
         print("⚠ [secret_scan] NOT scanned, larger than %d bytes: %s" % (MAX_FILE, plain(path)))
+        emit("secrets", "warning", path, None, "not scanned: larger than %d bytes" % MAX_FILE)
     print("✓ [secret_scan] no new secrets found (%d file(s)%s%s)" % (count, extra, note))
     return 0
 

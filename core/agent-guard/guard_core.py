@@ -15,7 +15,7 @@ import guard_insurance  # noqa: E402
 import guard_log  # noqa: E402
 from guard_files import (DEFAULT_CHECK_CONFIGS, DEFAULT_SECRET_FILES, FILE_TOOLS, SECRET_FILES_ALLOW,  # noqa: E402
                          check_file_tool)
-from guard_parse import (ASSIGNMENT, SEPARATORS, SHELLS, shell_scripts, commit_skips_checks, fold, git_subcommand,  # noqa: E402
+from guard_parse import (ASSIGNMENT, command_of, is_mcp, SEPARATORS, SHELLS, shell_scripts, commit_skips_checks, fold, git_subcommand,  # noqa: E402
                          gpath, interpreter_heredocs, is_git, odd_spelling, protect_escapes, segments, share_form,
                          strip_heredocs, strip_wrappers, to_fs, to_guard, unplaced, words)
 from guard_rules import UNCONFIGURED_TEXT, build_decision, rule_info  # noqa: E402
@@ -31,7 +31,7 @@ REBUILT_FOLDERS = {"__pycache__", "node_modules", ".pytest_cache", ".mypy_cache"
 MAX_COMMAND_CHARS = 50000
 MAX_SEGMENTS = 5000  # commands in one call, nested ones counted; each is checked a dozen ways, so the time grows with them
 MAX_HEREDOCS = 100  # here-documents in one command; each one that never ends is searched for to the end of the text
-SHELL_TOOLS = ("Bash", "PowerShell")
+SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")  # Monitor runs a background shell command: judged like Bash
 HOOK_DISABLE_VARIABLES = ("HUSKY", "LEFTHOOK")  # `NAME=0` in front of git turns the hook runner off
 DEFAULTS = {
     "protected_paths": [],
@@ -712,7 +712,9 @@ def printed_only(text):
 
 def input_text(tool, tool_input):
     if tool in SHELL_TOOLS:
-        return tool_input.get("command") or ""
+        return command_of(tool_input)
+    if is_mcp(tool):
+        return tool
     if tool == "Grep":
         return " ".join("%s=%s" % (k, tool_input[k]) for k in ("path", "glob") if isinstance(tool_input.get(k), str))
     return tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("path") or ""
@@ -754,16 +756,19 @@ def run(event, record=True):
     if not isinstance(tool_input, dict):
         tool_input = {}
     tool = event.get("tool_name") or ("Bash" if tool_input.get("command") else "")
-    if tool not in SHELL_TOOLS and tool not in FILE_TOOLS:
+    if tool not in SHELL_TOOLS and tool not in FILE_TOOLS and not is_mcp(tool):
         return None
-    if tool in SHELL_TOOLS and not (isinstance(tool_input.get("command"), str) and tool_input["command"].strip()):
+    if tool in SHELL_TOOLS and not command_of(tool_input):
         return None
     guard = Guard(event.get("cwd") or os.getcwd(), project_folder())
-    if tool == "Bash":
-        guard.check_bash(tool_input["command"])
+    if tool in ("Bash", "Monitor"):
+        guard.check_bash(command_of(tool_input))
     elif tool == "PowerShell":
         import guard_powershell  # only a PowerShell call pays for loading it
-        guard_powershell.check_powershell(guard, tool_input["command"], MAX_COMMAND_CHARS)
+        guard_powershell.check_powershell(guard, command_of(tool_input), MAX_COMMAND_CHARS)
+    elif is_mcp(tool):
+        import guard_mcp  # only an MCP call pays for loading it
+        guard.safely(guard_mcp.check_mcp, guard, tool, tool_input)
     else:
         guard.safely(check_file_tool, guard, tool, tool_input, guard.cwd)
     return finish(guard, tool, input_text(tool, tool_input), record)

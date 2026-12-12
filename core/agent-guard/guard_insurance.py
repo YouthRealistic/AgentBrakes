@@ -342,8 +342,56 @@ def check_plugin_off(g, seg):
             g.add("AG-SELF-PLUGIN-OFF", "claude plugin %s %s" % (action, what))
 
 
+NO_HOOK_FLAGS = ("--bare", "--safe-mode", "--restricted", "--settings", "--setting-sources",
+                 "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions")
+RUNNERS = ("npx", "pnpx", "bunx", "uvx", "pipx", "pnpm", "yarn", "npm", "bun", "uv", "dlx", "exec", "x", "run")
+
+
+def claude_arguments(core):
+    """The arguments given to Claude Code by this command, or None when the command does not start it. The program is
+    `claude`, `claude.exe` or a path to it; or a runner (`npx`, `pnpm dlx`, `bunx`, `uvx`) given `claude` or the package
+    `@anthropic-ai/claude-code` (with a version)."""
+    def is_claude(token):
+        last = token.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        return bool(re.fullmatch(r"claude(\.exe|\.cmd)?|(@anthropic-ai/)?claude-code(@[\w.^~-]+)?", last))
+    if not core:
+        return None
+    first = re.sub(r"\.(exe|cmd|bat)$", "", core[0].replace("\\", "/").rsplit("/", 1)[-1].lower())
+    if first == "claude":
+        return core[1:]
+    if first in RUNNERS:
+        for i, token in enumerate(core[1:], 1):
+            if is_claude(token) and not token.startswith("-"):
+                return core[i + 1:]
+    if first in ("node", "nodejs", "bun", "deno"):
+        for i, token in enumerate(core[1:], 1):
+            if re.search(r"(^|/)claude-code/[\w./-]*\.[cm]?js$", token.replace("\\", "/").lower()):
+                return core[i + 1:]
+    return None
+
+
+def check_agent_no_hooks(g, seg):
+    """`claude --bare`, `--safe-mode`, `--restricted`, `--settings <file>`, `--dangerously-skip-permissions`,
+    `--permission-mode bypassPermissions`: a Claude Code that starts without this guard's hook, or without the permission
+    checks. `claude --version`, `claude -p "question"`, `claude plugin list` and `claude mcp list` pass."""
+    args = claude_arguments(strip_wrappers(seg))
+    if args is None:
+        return
+    for i, token in enumerate(args):
+        flag, _, value = token.partition("=")
+        if flag in NO_HOOK_FLAGS:
+            g.add("AG-SELF-AGENT-NO-HOOKS", "claude %s" % flag)
+            return
+        if flag == "--permission-mode":
+            given = value or (args[i + 1] if i + 1 < len(args) else "")
+            if given.lower() == "bypasspermissions":
+                g.add("AG-SELF-AGENT-NO-HOOKS", "claude --permission-mode bypassPermissions")
+                return
+
+
 def check_segment(g, seg, base):
     check_plugin_off(g, seg)
+    check_agent_no_hooks(g, seg)
     check_key_remnant(g, seg)
     note_link(g, seg, base)
     check_scan_baseline_write(g, seg, base)

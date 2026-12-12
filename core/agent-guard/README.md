@@ -32,7 +32,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 1379 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 1534 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -108,7 +108,11 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-SELF-PLUGIN-OFF` | deny | self-protection | turns off or removes the guard's own plugin: `claude plugin disable agentbrakes`, `uninstall`, `disable --all`, `marketplace remove` |
 | `AG-SELF-INSTALLER` | ask | self-protection | runs an installer that approves the gates (`install.sh` of the package, `core/install.sh`, also through a glob; `agentbrakes install` and `agentbrakes uninstall` through `uvx`, `uv tool run`, `pipx run`, `python -m` or `guard_cli.py`), or copies, links or moves one to another name: the owner should see this |
 | `AG-SELF-INSURANCE-STATE` | deny | self-protection | touches the insurance's own files in the git folder (baseline key, stop journal, bytecode folder): any file named `insurance*` there; reading the stop journal is allowed |
-| `AG-SELF-AGENT-SETTINGS` | ask | self-protection | changes the agent settings that register the hook, or the MCP servers it can start (`.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `~/.claude.json`, the Windsurf `mcp_config.json`, the Claude Desktop config; the user-level ones also under `$CLAUDE_CONFIG_DIR`): a server is a program the agent starts, so adding one is the owner's call. Reading these files passes |
+| `AG-SELF-AGENT-SETTINGS` | ask | self-protection | changes the agent settings that register the hook, or the MCP servers it can start (`.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `~/.claude.json`, the Windsurf `mcp_config.json`, the Claude Desktop config, `~/.claude/remote-settings.json`, and the machine-level managed settings: `managed-settings.json`, the `managed-settings.d/` folder and `managed-mcp.json` in `/Library/Application Support/ClaudeCode/`, `/etc/claude-code/` and `C:\\Program Files\\ClaudeCode\\`; the user-level ones also under `$CLAUDE_CONFIG_DIR`): a server is a program the agent starts, so adding one is the owner's call. Reading these files passes |
+| `AG-SELF-AGENT-NO-HOOKS` | ask | self-protection | starts Claude Code so that it skips the hooks or the permission checks: `claude` (also `claude.exe`, a path, `npx @anthropic-ai/claude-code`, `pnpm dlx`, `bunx`) with `--bare`, `--safe-mode`, `--restricted`, `--settings`, `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`. `claude --version`, `claude -p "question"`, `claude plugin list` and `claude mcp list` pass |
+| `AG-MCP-SQL-DESTRUCTIVE` | ask | sql | an MCP tool call (`mcp__<server>__<tool>`) carries destructive SQL in any string argument, nested ones included: a statement that starts with `DROP TABLE` (and the other objects), `TRUNCATE`, `DELETE FROM` with no `WHERE`, or `ALTER TABLE ... DROP`. A sentence that only mentions "drop table" passes |
+| `AG-MCP-IRREVERSIBLE` | ask | irreversible | an MCP tool whose name says it destroys or publishes: a word `delete`, `drop`, `destroy`, `remove`, `purge`, `wipe`, `truncate`, `reset`, `archive` or `publish` (also camelCase and dashes). A name that starts with `get`, `list`, `search`, `read`, `describe` and the like passes, and so do `merge_pull_request`, `push_files`, `create_or_update_file`, `archive_session`, `archive_thread`, `remove_background` and `remove_label` |
+| `AG-MCP-PROTECTED-WRITE` | ask | self-protection | an MCP tool that writes (`write`, `edit`, `create`, `move`, `delete`, `update` ... in its name) names a protected path in a path argument (`path`, `paths`, `file`, `source`, `destination`, `uri` ...): the guard's own files, the agent settings, git hooks, a check configuration. A secret file named in a path argument of any MCP tool is `AG-SECRET-READ` |
 | `AG-SELF-INSURANCE-CONFIG` | ask | self-protection | changes a file named insurance.config.json (the settings of the checks), in any folder |
 | `AG-CHECKCFG-EDIT` | ask | check-config | changes the settings of a linter, type check, test run or CI |
 | `AG-SECRET-READ` | ask | secrets-read | reads a file that holds secrets (also a Grep search of one, or a Grep glob aimed at them) |
@@ -306,7 +310,7 @@ python3 guard_cli.py scan-history --json             # the same numbers as JSON
 
 It can run before you install anything (`python3 scan_history.py` does the same from a downloaded copy). It reads the
 session logs Claude Code keeps on your computer (`$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`), takes every
-Bash, PowerShell, Read, Edit, Write, MultiEdit, NotebookEdit and Grep call from them, and runs each through the same
+Bash, PowerShell, Monitor, Read, Edit, Write, MultiEdit, NotebookEdit, Grep and Glob call from them, and runs each through the same
 checks the hook runs. It changes no file, writes no journal line, counts no call and sends nothing anywhere. By
 default it prints only numbers: per rule, per project (named `project 1`, `project 2`...) and per month. Command text
 appears only with `--show-commands`, and then with secret-looking values masked.
@@ -371,8 +375,8 @@ The patterns are a copy of the gate's (`shortcut_patterns.py`); the self-test fa
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 1379 samples today: 437 to deny,
-385 to ask, 557 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 1534 samples today: 454 to deny,
+462 to ask, 618 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
@@ -461,7 +465,18 @@ Still not stopped:
   `**/.aws/credentials`) is answered like reading the file. A
   general search is not stopped: a folder, or a glob that ordinary files fit too (`*.json`, `*`), passes even though a
   secret file inside could match, and whether its lines show depends on Grep itself skipping hidden and ignored files.
-  `Glob` shows only file names and is not watched. Notebook outputs, MCP tools and web fetches are not looked at.
+  `Glob` is read the same way (its `pattern` and its `path`), but only ever asks: it shows file names, not lines.
+  `Monitor` (a background shell command) is judged exactly like a Bash command; its command text is read from
+  `command`, `cmd` or `script`. MCP tools (`mcp__<server>__<tool>`) are read for destructive SQL in any string argument,
+  a destructive or publishing word in the tool name, a secret file in a path argument and, for a tool that writes, a
+  protected path; all of that only asks. What is **not** covered: the meaning of an MCP tool whose name and arguments
+  look harmless (`apply_migration`, `run_script`); text that is not SQL-shaped (a database command in another
+  language); SQL the guard reads differently from your database (it reads a text with comment marks twice, with and
+  without its comments, to make that harder); a path nested deeper than six levels or past the 300th string of one
+  call (SQL is looked for at any depth); a path hidden in an argument that is not named like a path (`path`, `file`, `source`, `uri` ...); the contents of a notebook output; web fetches.
+  A `CLAUDE_CONFIG_DIR` pointed at an empty folder also starts a session with no hook, and is not asked about
+  (`--setting-sources` is). A Glob pattern with braces that lists a secret by a name the guard cannot guess
+  (`.env.{local,production}`) passes.
   Secrets are detected by file name and by the commands listed above, not by content.
 - **Heavy obfuscation:** `eval` of a command built at run time (`eval "$(...)"`), a variable used as the program name or
   as a flag (`x=rm; $x -rf ~`, `F=--no-verify; git commit $F`), an alias defined in the same command, a decoder the guard
@@ -511,7 +526,7 @@ interpreter of the hooks it wrote, and `--uninstall` finds them whatever the pat
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep",
+        "matcher": "Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|mcp__.*",
         "hooks": [
           { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.agent-brakes/agent-guard/agent_guard.py\"", "timeout": 10, "onFailure": "block" }
         ]
@@ -542,6 +557,7 @@ Then run `python3 .agent-brakes/agent-guard/guard_cli.py doctor` and `python3 .a
 - `guard_insurance.py`: the rules that protect the commit gates themselves.
 - `guard_ops.py`: the commands that cannot be taken back (publish, repository deletion, unreviewed apply, volumes), the kill by runtime name and the unset variable as a path.
 - `guard_powershell.py`: the reader for the PowerShell tool (loaded only for a PowerShell call).
+- `guard_mcp.py`: the reader for MCP tool calls (loaded only for an `mcp__...` call).
 - `guard_log.py`: journal, call counter, masking of secrets.
 - `guard_cli.py`: `explain`, `logs`, `doctor`, `rules`, `scan-history`.
 - `scan_history.py`: the history scan (reads local session logs, changes nothing).

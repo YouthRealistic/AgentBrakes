@@ -31,6 +31,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import insurance_config as cfg  # noqa: E402
 from pathtext import plain  # noqa: E402
+from findings import emit  # noqa: E402
 
 DEFAULT_BLOCK = [".claude/settings.local.json", "CLAUDE.local.md", ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx",
                  "*.p8", "*.jks", "id_rsa", "id_rsa.*", "id_rsa-*", "id_dsa", "id_dsa.*", "id_dsa-*", "id_ecdsa", "id_ecdsa.*",
@@ -85,8 +86,9 @@ def bad_settings(settings):
     return ""
 
 
-def check(paths, settings, tracked=()):
-    """(blocking lines, note lines, fix lines). `paths` are the added or changed files, `tracked` the files git already has."""
+def check(paths, settings, tracked=(), found=None):
+    """(blocking lines, note lines, fix lines). `paths` are the added or changed files, `tracked` the files git already has.
+    `found`, when given, is a list that receives (level, path, message) for each finding, the path as git has it."""
     problem = bad_settings(settings)
     if problem:
         raise ValueError(problem)
@@ -103,10 +105,14 @@ def check(paths, settings, tracked=()):
             already = path in tracked
             stops.append("%s (matches %s%s)" % (plain(path), hit, ", already tracked by git" if already else ""))
             fixes.append(("git rm --cached -- %s" % shlex.quote(plain(path))) if already else "")
+            if found is not None:
+                found.append(("error", path, "private file staged by name (matches %s%s)" % (hit, ", already tracked by git" if already else "")))
             continue
         hit = matches(warn, path, safe)
         if hit:
             notes.append("%s is a local data file (matches %s): make sure it holds nothing private" % (plain(path), hit))
+            if found is not None:
+                found.append(("warning", path, "local data file (matches %s): make sure it holds nothing private" % hit))
     return stops, notes, [f for f in fixes if f]
 
 
@@ -123,10 +129,13 @@ def main():
         return 0
     tracked = set(names_from(git_bytes("ls-tree", "-r", "--name-only", "-z", "HEAD") or b""))
     try:
-        stops, notes, fixes = check(paths, settings, tracked)
+        found = []
+        stops, notes, fixes = check(paths, settings, tracked, found)
     except ValueError as error:
         print("✗ [sensitive_files] the settings cannot be used: %s" % error)
         return 1
+    for level, path, message in found:
+        emit("sensitive-files", level, path, None, message)
     for line in notes[:LIST_LIMIT]:
         print("! [sensitive_files] note: " + line)
     if len(notes) > LIST_LIMIT:

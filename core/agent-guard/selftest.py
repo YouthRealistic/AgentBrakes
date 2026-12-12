@@ -16,6 +16,7 @@ Standard library only; the temporary projects and home folder are removed at the
 """
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -1018,6 +1019,14 @@ def check_scan_history(base, home):
     code, out = scan("--show-projects", "--show-commands", "2")
     report("SECRETPROJECT" in out and "git push --force origin main" in out,
            "scan-history: --show-projects and --show-commands show them when asked", out)
+    code, out = scan("--card", "--show-projects", "--show-commands", "2")
+    lines = out.strip().splitlines()
+    report(code == 0 and "5 tool calls" in out and "2 projects" in out and re.search(r"stopped:\s+3\b", out)
+           and re.search(r"asked me first:\s+1\b", out) and "Not a count of mistakes" in out
+           and len(lines) <= 20 and max(len(l) for l in lines) <= 72,
+           "scan-history --card: a short block with the numbers and the honest note", out)
+    report("SECRETPROJECT" not in out and "someone" not in out and "origin main" not in out and base not in out,
+           "scan-history --card: no project name, folder or command, even when --show-projects is given too", out)
     after = sorted(os.path.join(f, n) for f, _, names in os.walk(base) for n in names)
     report(before == after and not os.path.exists(guard_log.journal_path(work)) and not guard_log.read_counter(work),
            "scan-history: no file is written (no journal line, no call counter)", str(sorted(set(after) - set(before)))[:400])
@@ -1258,7 +1267,7 @@ def cli(project, home, *arguments, stdin=None):
     return done.returncode, done.stdout + done.stderr
 
 
-def install_copy(project, matcher="Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep", drop=None, legacy=False):
+def install_copy(project, matcher="Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|mcp__.*", drop=None, legacy=False):
     """Put a copy of the guard where the installer puts it and register it in .claude/settings.json. `legacy`: the
     registration of earlier versions, with no onFailure and no PreSkillShellCommand hook."""
     folder = os.path.join(project, ".agent-brakes", "agent-guard")

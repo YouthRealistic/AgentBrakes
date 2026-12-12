@@ -1,7 +1,6 @@
 # Contributing
 
-This project is released as is and looked after in spare time. Issues and pull requests are read and welcome, with no
-promise of a reply or a fix by any date.
+Issues and pull requests are read and welcome. A command the guard gets wrong becomes a bench sample and gets fixed.
 
 Where to write: a question or an idea goes to **Discussions**; a command the guard gets wrong, or a bug, goes to
 **Issues**; a way around the gates goes to the private **Report a vulnerability** button (see below).

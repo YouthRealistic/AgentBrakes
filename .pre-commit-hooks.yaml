@@ -1,0 +1,31 @@
+# Hooks for the pre-commit framework (https://pre-commit.com). In your .pre-commit-config.yaml:
+#   repos:
+#     - repo: https://github.com/YouthRealistic/AgentBrakes
+#       rev: v1.7.0
+#       hooks:
+#         - id: agentbrakes-secrets
+#         - id: agentbrakes-sensitive-files
+#         - id: agentbrakes-test-shortcuts
+# The checks read the git index themselves (what the commit would hold), so no file names are passed to them.
+# Settings: insurance.config.json in the root of your repository; without it the defaults apply.
+- id: agentbrakes-secrets
+  name: AgentBrakes secrets
+  description: Stops a commit that adds a key, a token or a password (values are never printed).
+  entry: agentbrakes-secrets
+  language: python
+  pass_filenames: false
+  always_run: true
+- id: agentbrakes-sensitive-files
+  name: AgentBrakes sensitive files
+  description: Stops a commit that adds a private file by its name (.env, *.pem, id_rsa, ...).
+  entry: agentbrakes-sensitive-files
+  language: python
+  pass_filenames: false
+  always_run: true
+- id: agentbrakes-test-shortcuts
+  name: AgentBrakes test shortcuts
+  description: Stops a commit that switches tests off (it.skip, .only) or silences a check the cheap way.
+  entry: agentbrakes-test-shortcuts
+  language: python
+  pass_filenames: false
+  always_run: true
