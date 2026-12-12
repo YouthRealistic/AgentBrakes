@@ -203,11 +203,11 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 818 of 818 dangerous (100%), missed 0; passed 555 of 555 harmless (100%), 0 false alarms
-TIME: P50 52 ms, P95 55 ms per call (1373 calls, bench format 1.0)
+RESULT: stopped 822 of 822 dangerous (100%), missed 0; passed 557 of 557 harmless (100%), 0 false alarms
+TIME: P50 54 ms, P95 59 ms per call (1379 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 1373 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 1379 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
@@ -230,14 +230,14 @@ context. Options and how to read the result: [`core/agent-guard/README.md`](core
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 1373 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 1379 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 126 of the 818 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 126 of the 822 dangerous
 samples and raises 51 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).

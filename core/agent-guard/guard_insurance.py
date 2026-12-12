@@ -199,14 +199,19 @@ def copy_findings(g, core, base):
     return None
 
 
-PACKAGE_COMMAND = re.compile(r"(?:.*/)?agentbrakes(?:\.exe)?(?:(?:==|@|>=|<=|~=|!=|>|<).*)?$|(?:.*/)?guard_cli\.py$|agentbrakes\.guard_cli$", re.I)
+PACKAGE_NAME = re.compile(r"agentbrakes(?![a-z0-9_])|guard_cli\.py$", re.I)
 
 
 def package_installer(core):
     """`install` or `uninstall` given to the package command (`agentbrakes`, through uvx, uv, pipx or python -m, or the
-    guard's own guard_cli.py): the same installer as core/install.sh, started another way. Returns the word or ''."""
+    guard's own guard_cli.py): the same installer as core/install.sh, started another way. Returns the word or ''.
+    The name is read loosely on purpose: a version (`agentbrakes==1.6.0`, `agentbrakes@latest`), extras
+    (`agentbrakes[x]`), a wheel file (`agentbrakes-1.6.0-py3-none-any.whl`), a path with either slash, `.exe`, a module."""
     for i, token in enumerate(core):
-        if PACKAGE_COMMAND.match(token):
+        last = token.replace("\\", "/").rsplit("/", 1)[-1]
+        if re.match(r"guard_install\.py$|agentbrakes\.guard_install$", last, re.I):
+            return "uninstall" if "--uninstall" in core else "install"  # the installer module itself, started directly
+        if PACKAGE_NAME.match(last):
             for later in core[i + 1:]:
                 if later in ("install", "uninstall"):
                     return later

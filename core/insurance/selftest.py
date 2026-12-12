@@ -446,12 +446,12 @@ def main():
             code, out = try_commit([path], "chore(app): add credentials")
             report(code != 0 and "[sensitive_files]" in out, "planted fault: sensitive_files: %s is stopped" % path, out)
             os.remove(os.path.join(repo, path))
-        write("tools/id_rsa_helper.py", "x = 1\n")
-        code, out = try_commit(["tools/id_rsa_helper.py"], "chore(app): add a helper")
+        write("keyreader/id_rsa_helper.py", "x = 1\n")
+        code, out = try_commit(["keyreader/id_rsa_helper.py"], "chore(app): add a helper")
         report(code == 0, "sensitive_files: id_rsa_helper.py (a code file) is not stopped", out)
-        os.remove(os.path.join(repo, "tools/id_rsa_helper.py"))
-        write("tools/id_rsa.test.ts", "x = 1\n")
-        code, out = try_commit(["tools/id_rsa.test.ts"], "chore(app): add a test of the key reader")
+        os.remove(os.path.join(repo, "keyreader/id_rsa_helper.py"))
+        write("keyreader/id_rsa.test.ts", "x = 1\n")
+        code, out = try_commit(["keyreader/id_rsa.test.ts"], "chore(app): add a test of the key reader")
         report(code == 0, "sensitive_files: id_rsa.test.ts (a code file named after a key) is not stopped", out)
 
         # 3a. Quiet output: a passing commit prints one line, a stopped one prints everything, as in full output.
