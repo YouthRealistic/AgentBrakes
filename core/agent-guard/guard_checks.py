@@ -11,7 +11,7 @@ import guard_data
 import guard_ops
 from guard_code import CODE_DELETE, DELETE_ARGUMENT, code_literals, deletes  # noqa: F401
 from guard_files import KEY_NAME, classify_read, classify_write, is_secret_file, leads_to_key
-from guard_parse import (is_remote_rsync_place, ESCAPED, SHELLS, command_name, git_subcommand, has_short_flag, is_git, positional, program_form,
+from guard_parse import (windows_name, is_remote_rsync_place, ESCAPED, SHELLS, command_name, git_subcommand, has_short_flag, is_git, positional, program_form,
                          restore_escapes, strip_wrappers)
 
 RM_LIKE = ("rm", "unlink", "rmdir")
@@ -517,6 +517,8 @@ def check_interpreter_code(g, name, code, base):
         return
     literals = [m.group(2) for m in re.finditer(r"""(['"])(.*?)\1""", code)]
     literals += re.findall(r"\brm(?:\.exe)?\s+(?:-\S+\s+)*([^\s'\";)`]+)", code, re.I)  # `system("rm -rf /")`
+    # Windows: a text of the script as Windows would open it (`done: ` is `done`, `.env ` is `.env`); see windows_name
+    literals = [windows_name(literal) for literal in literals]
     if any(leads_to_key(g, literal, base) for literal in literals):
         g.add("AG-SECRET-KEY-READ", "%s names %s" % (name, KEY_NAME))  # read or write: the key is the owner's
     elif g.settings.get("protect_secrets_read", True):

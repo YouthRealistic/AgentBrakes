@@ -27,6 +27,7 @@ import ast
 import re
 import shlex
 
+import guard_code
 import shortcut_patterns
 
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*)\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
@@ -205,9 +206,8 @@ def script_changes(script):
     """([(old, new)], [("", whole text)], [code file names]) read from one Python script; empty if it cannot be read."""
     if len(script) > MAX_SCRIPT or ("replace" not in script and "write" not in script):
         return [], [], []
-    try:
-        tree = ast.parse(script)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
+    tree = guard_code.quiet_parse(script)
+    if tree is None:
         return [], [], []
     reader = ScriptReader()
     try:

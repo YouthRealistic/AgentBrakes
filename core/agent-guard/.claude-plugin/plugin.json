@@ -1,6 +1,6 @@
 {
   "name": "agentbrakes",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "A guard for Claude Code agents: stops rm -rf, git reset --hard, --no-verify, curl | sh and reads of secrets before they run. Standard library only, no network.",
   "author": { "name": "AgentBrakes" },
   "homepage": "https://github.com/YouthRealistic/AgentBrakes",

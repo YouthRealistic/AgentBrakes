@@ -210,11 +210,11 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 916 of 916 dangerous (100%), missed 0; passed 618 of 618 harmless (100%), 0 false alarms
-TIME: P50 52 ms, P95 55 ms per call (1534 calls, bench format 1.0)
+RESULT: stopped 934 of 934 dangerous (100%), missed 0; passed 628 of 628 harmless (100%), 0 false alarms
+TIME: P50 55 ms, P95 58 ms per call (1562 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 1534 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 1562 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 We wrote the samples, so run the bench on your own hook too: see the next section.
@@ -237,14 +237,14 @@ context. Options and how to read the result: [`core/agent-guard/README.md`](core
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 1534 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 1562 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 142 of the 916 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 143 of the 934 dangerous
 samples and raises 53 false alarms. How to read the score:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).
@@ -256,7 +256,7 @@ No Claude Code? Three of the checks run under the [pre-commit](https://pre-commi
 ```
 repos:
   - repo: https://github.com/YouthRealistic/AgentBrakes
-    rev: v1.7.0
+    rev: v1.7.1
     hooks:
       - id: agentbrakes-secrets
       - id: agentbrakes-sensitive-files

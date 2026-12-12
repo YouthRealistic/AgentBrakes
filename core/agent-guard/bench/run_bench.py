@@ -100,6 +100,8 @@ def load_cases(path=DEFAULT_CASES):
                         raise SystemExit("%s line %d: the sample has no \"%s\"" % (path, number, key))
                 if case.get("only") == "posix" and os.name == "nt":
                     continue  # a path of macOS or Linux that Windows cannot place on a disk
+                if case.get("only") == "windows" and os.name != "nt":
+                    continue  # a spelling only Windows reads as another file name
                 if case.get("event", "PreToolUse") not in EVENTS:
                     raise SystemExit("%s line %d: unknown event %r" % (path, number, case.get("event")))
                 cases.append(case)

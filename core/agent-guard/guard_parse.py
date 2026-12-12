@@ -55,6 +55,9 @@ if not WINDOWS:
 
     def unplaced(path):
         return False
+
+    def windows_name(text):
+        return text
 else:
     import posixpath
     import tempfile
@@ -110,6 +113,25 @@ else:
             if part.endswith((".", " ")) or ":" in part:
                 return True
         return False
+
+    def windows_name(text):
+        """A text from inside a script, as Windows opens it when it is used as a file name: every part without the dots
+        and spaces at its end and without a data stream (`.env ` is `.env`, `done: ` is `done`, `.git:x` is `.git`).
+        Used for the texts of a script, which are mostly not file names at all, so that ordinary words ending in a
+        space or holding a colon are not taken for odd spellings. A form with no such plain reading (`C:x`, a network
+        or device path, a shell variable) is left as it is and still asked about."""
+        if re.match(r"^(?:[A-Za-z]:|[\\/]{2})", text) or "{" in text or "$" in text:
+            return text
+        parts = re.split(r"([\\/])", text)
+        for at in range(0, len(parts), 2):
+            part = parts[at]
+            if part in ("", ".", ".."):
+                continue
+            plain = part.split(":", 1)[0].rstrip(". ")
+            if not plain:
+                return text  # nothing left of the name (`. `, `:x`): left as written, and asked about
+            parts[at] = plain
+        return "".join(parts)
 
     def unplaced(path):
         """True for an absolute guard-form path that is neither on a drive (`/c/...`) nor in the temp folder: another

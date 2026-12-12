@@ -1370,6 +1370,28 @@ def check_code_reader():
     report(not guard_code.deletes("python3", "open('a', 'w').write('shutil.rmtree(x)')"),
            "code reader: a delete call only in pasted text is not a deletion")
 
+    # Someone else's script with an invalid escape: newer Python warns about it while parsing. The warning belongs to
+    # the script and must not reach the guard's output, and under `-W error` it must not make the script unreadable.
+    # Planted fault: a parse without the quiet wrapper, which prints the warning or, here, fails to read the script.
+    probe = ("import sys; sys.path.insert(0, %r); import guard_code, shell_edits\n"
+             "code = 'import re\\nprint(re.sub(\"\\\\d\", \"\", \"a1\"))'\n"
+             "edit = 'p = \"a.py\"\\ns = open(p).read().replace(\"\\\\d\", \"x\")\\nopen(p, \"w\").write(s)'\n"
+             "print(guard_code.python_plain_io(code), bool(shell_edits.script_changes(edit)[0]))\n" % HERE)
+    done = subprocess.run([sys.executable, "-B", "-W", "error", "-c", probe], capture_output=True, text=True)
+    report(done.returncode == 0 and done.stdout.strip() == "True True" and done.stderr == "",
+           "code reader: a script with an invalid escape is read quietly, even under -W error",
+           done.stdout + done.stderr)
+
+    # Windows names of script texts, checked on any system by loading the Windows branch of guard_parse alone.
+    # Planted fault: a windows_name that returns the text unchanged, which keeps `done: ` an odd spelling.
+    probe = ("import os, sys, tempfile, shutil, ntpath, json; sys.path.insert(0, %r); os.name = 'nt'\n"
+             "import guard_parse as gp\n"
+             "print(json.dumps([gp.windows_name(t) for t in ['done: ', '.env ', '.git:x', 'C:x', '. ', 'a/b. /c']]))\n" % HERE)
+    done = subprocess.run([sys.executable, "-B", "-c", probe], capture_output=True, text=True)
+    report(done.stdout.strip() == json.dumps(["done", ".env", ".git", "C:x", ". ", "a/b/c"]),
+           "code reader: on Windows a script text is read as Windows opens it (`done: ` is `done`, `.env ` is `.env`)",
+           done.stdout + done.stderr)
+
 
 def check_bench_itself():
     """The bench counts as working only if it tells a good hook from a hook that passes or stops everything."""

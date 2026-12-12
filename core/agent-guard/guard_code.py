@@ -154,14 +154,27 @@ def local_functions(tree):
     return set(names)
 
 
+def quiet_parse(code):
+    """The syntax tree of someone else's Python code, or None. Warnings about that code (an invalid escape such as
+    `"\\d"` is a SyntaxWarning in newer Python) are not printed: they belong to the script, not to the guard, and
+    `-W error` must not turn them into a refusal to read."""
+    import ast
+    import warnings
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+
 def python_plain_io(code):
     """Does this Python code only read and write text? Every call must be a plain one (PLAIN_CALLS), every attribute
     read a plain one, every import a plain module under its own name, and no plain name may be bound to anything
     else (`from os import system as print`, `def print`, `print = ...`): see `deletes`."""
     import ast
-    try:
-        tree = ast.parse(code)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
+    tree = quiet_parse(code)
+    if tree is None:
         return False
     outside = python_outside_strings(code)
     if outside is None or RUN_WORDS.search(outside):

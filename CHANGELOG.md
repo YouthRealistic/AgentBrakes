@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.7.1
+
+- Seen live (Claude Code 2.1.337, macOS): the hook is called for MCP tools and for `Monitor`; a `Monitor` running
+  `git commit --no-verify` was refused. Not seen live yet: the question on an MCP call, and `Glob`. See `docs/TESTED.md`.
+- SQL in an MCP call is read more widely (`AG-MCP-SQL-DESTRUCTIVE`, still a question): a DELETE with a table alias, a LIMIT,
+  an ORDER BY or an OUTPUT clause and no WHERE; a DELETE, DROP or TRUNCATE after a `WITH ...` part (a WHERE inside the
+  WITH part does not limit it); DROP of a procedure, domain, tablespace, keyspace, collection and more, `DROP OWNED`, and
+  DROP of any object followed by `IF EXISTS`. A DELETE with no WHERE inside a WITH part
+  (`WITH gone AS (DELETE FROM users RETURNING *) SELECT ...`, which PostgreSQL runs) is asked about too; past 64 such
+  parts in one statement the guard asks without reading them one by one. Prose such as "drop the rest" still passes.
+- A `file://` address in an MCP call is read as a program opens it: percent codes are decoded (`%2Eenv` is `.env`),
+  the host `localhost` is dropped, `file://C:/folder` and `file:///C|/folder` are drive letters, another host is a
+  network path. A decoded control character (`%0A`, `%00`) no longer makes the guard skip the address: the name is read
+  with it taken out and cut at a NUL.
+- Reading a `WITH ...` statement skips quoted texts while counting brackets, reads every statement word outside the
+  brackets, and when brackets or quotes do not add up asks about any DELETE, DROP or TRUNCATE word in it.
+  Bench: 19 new samples in all.
+- An MCP path the guard does not read is asked about instead of passed: a path argument of a writing tool that lies
+  past the 300th string or six levels deep (`AG-MCP-PROTECTED-WRITE`), and a path argument longer than 1000 characters
+  (`AG-MCP-PROTECTED-WRITE` for a writing tool, `AG-SECRET-READ` otherwise). Measured on 70 422 MCP calls of one machine's
+  history: no new question. Bench: 4 new samples.
+- Windows, a false alarm: a text in a script that writes a file (`'done: '`, `'note '`) was taken for an odd spelling of a
+  path and asked about (`AG-PATH-UNKNOWN-FORM`). A script's texts are now read as Windows opens them (`done: ` is `done`,
+  `.env ` is `.env`), so ordinary words pass and another name of a protected file is still judged as that file; forms
+  with no plain reading (`C:x`, network paths) are still asked about. A bench sample may say `"only": "windows"`.
+- `Monitor` with a WebSocket source (`ws`) only receives messages and runs no shell command, so it stays unjudged by
+  design; a `command` given next to it is still judged. Bench: 2 samples hold this.
+- Fixed: `scan-history` (and the guard) printed Python's `SyntaxWarning: "\d" is an invalid escape sequence` while reading
+  someone else's script on newer Python. Those warnings belong to the script; they are no longer printed, and under
+  `python -W error` such a script is still read instead of being skipped.
+
+- Bench: 1562 samples on macOS and Linux (934 dangerous, 628 harmless), 1557 on Windows; a sample may say
+  `"only": "windows"`. The guard stops 934 of 934 and passes 628 of 628; the seven-pattern example hook stops 143 and
+  raises 53 false alarms. 74 rule identifiers, none new.
+
 ## 1.7.0
 
 - **The guard reads MCP tool calls.** The hook's matcher now has `mcp__.*`, and three rules ask you first:
@@ -26,8 +61,7 @@
   paths are written but were only run on macOS.
 - **Existing installs: run the installer again** (`uvx agentbrakes install`), or add `Monitor`, `Glob` and `mcp__.*` to the
   matcher by hand. `agentbrakes doctor` reports an old matcher as a failure. The `Monitor` key (`command`) was read from the
-  tool's own schema; a `Monitor` that opens a WebSocket (`ws`) is not judged. Not yet seen on a live session: the hook
-  being called for `Monitor` and MCP tools.
+  tool's own schema; a `Monitor` that opens a WebSocket (`ws`) is not judged.
 - Fixed, a false alarm: a Python script that defines and calls its own small function and only rewrites text is no longer
   stopped by `AG-INTERP-DELETE` when a string in it holds delete-looking words. Found while editing this README. The
   function's body goes through the same list of allowed calls; a function named like a built-in, a default argument, a

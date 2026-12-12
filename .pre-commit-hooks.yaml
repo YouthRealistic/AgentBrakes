@@ -1,7 +1,7 @@
 # Hooks for the pre-commit framework (https://pre-commit.com). In your .pre-commit-config.yaml:
 #   repos:
 #     - repo: https://github.com/YouthRealistic/AgentBrakes
-#       rev: v1.7.0
+#       rev: v1.7.1
 #       hooks:
 #         - id: agentbrakes-secrets
 #         - id: agentbrakes-sensitive-files
