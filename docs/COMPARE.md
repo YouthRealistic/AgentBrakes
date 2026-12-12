@@ -3,7 +3,7 @@
 We ran three public Claude Code guards and ours on the same open samples (`docs/BENCH.md`). This page gives the
 numbers, where each of the others is better than ours, and the commands to get the same numbers yourself.
 
-Measured on 6 December 2026 on the 958 samples of that day (the bench has 1357 now; the table was not measured
+Measured on 6 December 2026 on the 958 samples of that day (the bench has 1373 now; the table was not measured
 again), in a throw-away Linux VM (Ubuntu, Linux 7.0, arm64, 2 virtual CPUs, Python 3.14.4) on
 an Apple silicon Mac. No guard was installed into any
 `.claude` folder: each hook got the JSON events on standard input, the way Claude Code starts it.
@@ -102,7 +102,7 @@ false alarm, are in `docs/compare/results/`.
 | Shell commands of skills (`PreSkillShellCommand`, Claude Code 2.1.332+) | yes | no | no | no |
 | Fails closed when the hook crashes or times out (`onFailure: "block"`, 2.1.295+) | yes, set by the installer by version | not set by `dcg setup` (it keeps one you add) | no | no |
 | Guards its own hook and settings | yes: stops writes to its files, journal and baseline key; asks before settings change | warns in `dcg setup` when the hook is gone | stops deleting `~/.claude` through Bash | stops editing `.claude/settings` and hooks |
-| An open bench of samples | yes, 1357 + 70 | its own test suite | no | a test script |
+| An open bench of samples | yes, 1373 + 70 | its own test suite | no | a test script |
 | License | MIT | MIT with an added rider | none | MIT |
 
 The installer of AgentBrakes reads `claude --version` and leaves out `PreSkillShellCommand` and `onFailure` on versions

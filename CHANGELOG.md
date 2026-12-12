@@ -7,7 +7,9 @@
   the guard (`agentbrakes/_open/`, put there by the new `setup.py`), and runs the same `core/install.sh` from a temporary
   folder. `core/package_selftest.py` builds the wheel, installs it into a clean environment and compares the result file by
   file with an install from a clone; a wheel with a file missing is caught. The command never approves the gates for you:
-  that stays a step at your own keyboard. Not tested yet: Windows and Linux through the package (the installer itself is
+  that stays a step at your own keyboard, and `AG-SELF-INSTALLER` asks you before an agent runs `agentbrakes install` or
+  `agentbrakes uninstall` itself (through `uvx`, `uv tool run`, `pipx run`, `python -m` or `guard_cli.py`), as it does for
+  `core/install.sh`. Not tested yet: Windows and Linux through the package (the installer itself is
   tested there from a clone).
 - **A gap in 1.5.0, closed here.** The `test_shortcuts` step of 1.5.0 did not look at a test file whose name git writes in
   quotes (a name with non-ASCII letters, a tab or a quote): a `.skip` or `.only` added to such a file passed the commit. Found

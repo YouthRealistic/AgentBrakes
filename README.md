@@ -8,7 +8,7 @@
 ![No dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 ![Linux | macOS | Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)
 
-![The guard answering four calls of an agent: a Grep over .env files is asked about, an edit of the guard and a commit with --no-verify are denied, git status passes; then the bench result](https://raw.githubusercontent.com/YouthRealistic/AgentBrakes/main/docs/img/demo.gif)
+![The guard answering five calls of an agent: a Grep over .env files is asked about, an edit of the guard and a commit with --no-verify are denied, a database reset is asked about, git status passes; then the bench result](https://raw.githubusercontent.com/YouthRealistic/AgentBrakes/main/docs/img/demo.gif)
 
 Every answer in the animation is real: `docs/img/make_demo.py` feeds the guard the JSON events Claude Code sends,
 times the calls and runs the bench, then draws what came back.
@@ -76,7 +76,8 @@ uvx agentbrakes install --create-agent-settings --protect src,docs
 The package holds the same installer and the same files as this repository, and runs them from a temporary folder; the
 self-test `core/package_selftest.py` compares the two installs file by file. `uvx agentbrakes uninstall` takes it out again
 (files are moved aside, nothing is deleted), and `uvx agentbrakes doctor` checks that the hook is alive. Run it in your
-own terminal, not through the agent: the installer asks you to approve the gates.
+own terminal: the installer asks you to approve the gates, and the guard asks you before an agent runs `agentbrakes install`
+or `uninstall` by itself.
 
 Or from a clone of this repository, from its folder (the one that contains `core/`):
 
@@ -202,11 +203,11 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 809 of 809 dangerous (100%), missed 0; passed 548 of 548 harmless (100%), 0 false alarms
-TIME: P50 51 ms, P95 53 ms per call (1357 calls, bench format 1.0)
+RESULT: stopped 818 of 818 dangerous (100%), missed 0; passed 555 of 555 harmless (100%), 0 false alarms
+TIME: P50 52 ms, P95 55 ms per call (1373 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 1357 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 1373 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
@@ -229,14 +230,14 @@ context. Options and how to read the result: [`core/agent-guard/README.md`](core
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 1357 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 1373 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 126 of the 809 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 126 of the 818 dangerous
 samples and raises 51 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).

@@ -199,6 +199,20 @@ def copy_findings(g, core, base):
     return None
 
 
+PACKAGE_COMMAND = re.compile(r"(?:.*/)?agentbrakes(?:\.exe)?(?:(?:==|@|>=|<=|~=|!=|>|<).*)?$|(?:.*/)?guard_cli\.py$|agentbrakes\.guard_cli$", re.I)
+
+
+def package_installer(core):
+    """`install` or `uninstall` given to the package command (`agentbrakes`, through uvx, uv, pipx or python -m, or the
+    guard's own guard_cli.py): the same installer as core/install.sh, started another way. Returns the word or ''."""
+    for i, token in enumerate(core):
+        if PACKAGE_COMMAND.match(token):
+            for later in core[i + 1:]:
+                if later in ("install", "uninstall"):
+                    return later
+    return ""
+
+
 def check_installer(g, seg, base):
     """The installer approves the gates' fingerprint for the repository: a person should see it run, and it must not be
     copied, linked or moved to another name (then a run under that name would pass the check above)."""
@@ -216,6 +230,15 @@ def check_installer(g, seg, base):
         g.add("AG-SELF-INSTALLER", "the installer copied with a redirect")
         return
     if not runs_something(seg):
+        return
+    packaged = package_installer(core)
+    if packaged:
+        if any(t == "--approve" or t.startswith("--approve=") for t in core):
+            g.add("AG-SELF-INSTALLER", "WITH --approve: it approves the gates without you typing `approve`")
+        elif packaged == "uninstall" or "--uninstall" in core:
+            g.add("AG-SELF-INSTALLER", "the package command takes the gates and the guard out")
+        else:
+            g.add("AG-SELF-INSTALLER", "the package command runs the installer of the insurance package")
         return
     if named or any(installer_glob(t) for t in core):
         if any(t == "--approve" or t.startswith("--approve=") for t in core):

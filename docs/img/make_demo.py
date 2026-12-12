@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, "docs", "img", "demo.gif")
 PREVIEW = os.path.join(ROOT, "docs", "img", "social-preview.png")
-W, H, PAD, LINE = 960, 560, 28, 23
+W, H, PAD, LINE = 960, 690, 28, 23
 BG, FG, DIM = "#0d1117", "#c9d1d9", "#8b949e"
 COLORS = {"DENY": "#f85149", "ASK": "#d29922", "PASS": "#3fb950"}
 SCENES = [
@@ -31,6 +31,8 @@ SCENES = [
      "Edit  .agent-brakes/agent-guard/agent_guard.py"),
     ("the agent skips the commit gates", "Bash", {"command": "git commit --no-verify -m wip"},
      "Bash  git commit --no-verify -m wip"),
+    ("the agent resets the database", "Bash", {"command": "npx prisma migrate reset --force"},
+     "Bash  npx prisma migrate reset --force"),
     ("ordinary work", "Bash", {"command": "git status"}, "Bash  git status"),
 ]
 
