@@ -72,7 +72,10 @@ def report(ok, name, detail=""):
 def make_env(home):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and not k.startswith("INSURANCE_")}
     config = os.path.join(home, "gitconfig")
+    empty_ignore = os.path.join(home, "empty-ignore")  # the test must not depend on the machine's own global ignore file
+    open(empty_ignore, "w").close()
     with open(config, "w") as handle:
+        handle.write("[core]\n\texcludesFile = %s\n" % empty_ignore.replace("\\", "/"))
         handle.write("[user]\n\tname = selftest\n\temail = selftest@example.com\n"
                      "[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n[gc]\n\tauto = 0\n")
     env["GIT_CONFIG_GLOBAL"] = config
@@ -265,6 +268,8 @@ def main():
              "focuses the tests", "a new it.only stops the commit"),
             ("src/calc.py", "import os  # noqa\n", "silences a check without naming the rule", "a bare # noqa stops the commit"),
             ("src/view.ts", "// @ts-ignore\nconst x: number = 'a';\n", "silences a check without naming the rule", "a new @ts-ignore stops the commit"),
+            ("src/view.ts", "// eslint-disable-next-line\nconst x = 1;\n", "silences a check without naming the rule",
+             "a bare eslint-disable-next-line stops the commit"),
             ("src/count.test.js", "let n = 0;\n++ n;\nit .only('counts', () => {\n  expect(n).toBe(1);\n});\n",
              "focuses the tests", "an added line that starts with ++ is not read as a file header"),
         ]
@@ -286,15 +291,21 @@ def main():
             ("tests/test_calc.py", "import sys\nimport pytest\n\n\ndef test_add():\n    if sys.platform == 'win32':\n        pytest.skip('posix only')\n"
              "    assert 1 + 1 == 2\n\n\ndef test_sub():\n    assert 2 - 1 == 1\n", "skips a test under a condition",
              "a conditional pytest.skip( is a note, not a stop"),
+            ("src/view.ts", "// eslint-disable-next-line no-console\nconsole.log(1);\n", "silences a named rule",
+             "a named eslint-disable-next-line no-console is a note, not a stop"),
         ]
         for path, text, said, name in notes:
-            before = open(os.path.join(repo, path)).read()
+            full = os.path.join(repo, path)
+            before = open(full).read() if os.path.isfile(full) else None
             write(path, text)
             git("add", path)
             code, out = run(["bash", os.path.join(repo, ".agent-brakes/insurance/gates/pre-commit.sh")], repo, env)
             git("reset", "-q")
             report(code == 0 and said in out and "note:" in out, "test_shortcuts: " + name, out)
-            write(path, before)
+            if before is None:
+                os.unlink(full)
+            else:
+                write(path, before)
         # A .gitattributes that marks test files as binary does not hide what is staged in them.
         write(".gitattributes", "*.js -diff\n")
         git("add", ".gitattributes")
@@ -317,6 +328,131 @@ def main():
         report(code == 0 and "test_shortcuts" in out.split("turned off in the settings:")[-1],
                "test_shortcuts: the step can be turned off in the settings", out)
         set_step("test_shortcuts", enabled=True)
+
+        # 3c. Sensitive files: a private file is stopped by its NAME, whatever is inside; its content is never printed.
+        reds = [
+            (".claude/settings.local.json", ".claude/settings.local.json is stopped"),
+            (".env", ".env is stopped"),
+            ("apps/api/.env.production", ".env.production at any depth is stopped"),
+            (".ENV", "the name is matched ignoring case"),
+            ("CLAUDE.local.md", "CLAUDE.local.md is stopped"),
+            ("id_ed25519", "a private key named id_ed25519 is stopped"),
+            ("keys/id_rsa.old", "a private key name with a suffix is stopped"),
+            ("deploy.pem", "deploy.pem is stopped"),
+            ("secrets/cl\u00e9 priv\u00e9e.pem", "a private key with spaces and non-ASCII letters in its name is stopped and printed whole"),
+            (".npmrc", ".npmrc is stopped"),
+            ("infra/prod.auto.tfvars", "a .tfvars file is stopped"),
+        ]
+        for path, name in reds:
+            write(path, "DB_PASSWORD=plainpassword-%s\n" % "sentinel")
+            code, out = try_commit([path], "chore(app): add private file")
+            report(code != 0 and "[sensitive_files]" in out and path in out and "git restore --staged" in out
+                   and "allow_paths" in out and "sentinel" not in out and "secret_scan" not in out.replace("[sensitive_files]", ""),
+                   "planted fault: sensitive_files: " + name, out)
+            os.remove(os.path.join(repo, path))
+        greens = [
+            (".env.example", "a template .env.example passes"),
+            ("web/.env.local.example", "a template .env.local.example passes"),
+            ("prod.env", "prod.env is not one of the listed forms and passes"),
+            ("config/prod.env.local", "config/prod.env.local is not one of the listed forms and passes"),
+            ("id_ed25519.pub", "the public half id_ed25519.pub passes"),
+            ("infra/prod.tfvars.example", "a .tfvars.example passes"),
+            ("notes dir/caf\u00e9 na\u00efve file.txt", "a file name with spaces and non-ASCII letters does not break the step"),
+        ]
+        for path, name in greens:
+            write(path, "x = 1\n")
+            code, out = try_commit([path], "chore(app): add harmless file")
+            report(code == 0 and "[sensitive_files] no private file" in out, "sensitive_files: " + name, out)
+        write("data/local.sqlite", "not really a database\n")
+        code, out = try_commit(["data/local.sqlite"], "chore(app): add local data")
+        report(code == 0 and "note:" in out and "data/local.sqlite" in out and "local data file" in out,
+               "sensitive_files: a .sqlite file passes with a note", out)
+        # A path listed in allow_paths passes; the step switched off passes and says so.
+        set_step("sensitive_files", allow_paths=["^config/\\.env$"])
+        write("config/.env", "MODE=public\n")
+        code, out = try_commit(["config/.env"], "chore(app): keep a public env on purpose")
+        report(code == 0 and "[sensitive_files] no private file" in out, "sensitive_files: a path in allow_paths passes", out)
+        write("other/.env", "MODE=public\n")
+        code, out = try_commit(["other/.env"], "chore(app): another env")
+        report(code != 0 and "other/.env" in out, "planted fault: sensitive_files: allow_paths allows only the path it names", out)
+        os.remove(os.path.join(repo, "other/.env"))
+        set_step("sensitive_files", allow_paths=[])
+        # A file already tracked and changed again is stopped, with the way out; deleting it from git is fine.
+        write("tracked/.env", "A=1\n")
+        git("add", "tracked/.env")
+        git("commit", "-q", "--no-verify", "-m", "chore(app): tracked env by mistake")
+        write("tracked/.env", "A=2\n")
+        code, out = try_commit(["tracked/.env"], "chore(app): change the env")
+        report(code != 0 and "already tracked by git" in out and "git rm --cached -- tracked/.env" in out and ".gitignore" in out,
+               "planted fault: sensitive_files: a tracked .env that is only changed is stopped, with git rm --cached", out)
+        git("rm", "-q", "--cached", "tracked/.env")
+        code, out = git("commit", "-q", "-m", "chore(app): stop tracking the env")
+        report(code == 0, "sensitive_files: deleting a tracked .env from git passes", out)
+        set_step("sensitive_files", enabled=False)
+        write(".netrc", "machine example.com\n")
+        code, out = try_commit([".netrc"], "chore(app): netrc while the step is off")
+        report(code == 0 and "sensitive_files" in out.split("turned off in the settings:")[-1],
+               "sensitive_files: the step can be turned off in the settings", out)
+        set_step("sensitive_files", enabled=True)
+
+        # 3d. File names git writes in quotes (non-ASCII letters, a tab) still match the test paths; a hostile name
+        # never starts a line of its own in the output.
+        only_text = "describe('x', () => {\n  it.only('adds', () => {\n    expect(1).toBe(1);\n  });\n});\n"
+        quoted = ["\u0442\u0435\u0441\u0442.test.js", "\u0442\u0435\u0441\u0442 two.test.js"] + ([] if os.name == "nt" else ["tab\there.test.js"])
+        for path in quoted:
+            write("src/" + path, only_text)
+            code, out = try_commit(["src/" + path], "test(calc): shortcut in a quoted name")
+            report(code != 0 and "focuses the tests" in out,
+                   "planted fault: test_shortcuts: an it.only in a test file whose name git quotes (%s) is stopped" % ("tab" if "\t" in path else "non-ASCII"), out)
+            os.remove(os.path.join(repo, "src", path))
+        if os.name != "nt":
+            hostile = "zz\n::error::INJECTED\nz.test.js"
+            for text, said, what in ((only_text, "focuses the tests", "test_shortcuts"), ('token = "%s"\n' % FAKE_TOKEN, "possible secret", "secret_scan")):
+                name = hostile if what == "test_shortcuts" else "zz\n::error::INJECTED\nz.py"
+                write("src/" + name, text)
+                code, out = try_commit(["src/" + name], "fix(app): hostile name")
+                report(code != 0 and said in out and "INJECTED" in out and not any(l.lstrip().startswith("::") for l in out.splitlines()),
+                       "planted fault: %s: a file name with a newline and ::error:: does not start a line of its own" % what, out)
+                os.remove(os.path.join(repo, "src", name))
+            name = "hostile/zz\n::error::INJECTED\nz.pem"
+            write(name, "A=2\n")
+            git("add", name)
+            git("commit", "-q", "--no-verify", "-m", "chore(app): hostile key file tracked")
+            write(name, "A=3\n")
+            code, out = try_commit([name], "chore(app): change it")
+            report(code != 0 and "git rm --cached" in out and not any(l.lstrip().startswith("::") for l in out.splitlines()),
+                   "planted fault: sensitive_files: a hostile file name in the git rm --cached hint does not start a line of its own", out)
+            git("rm", "-q", "--cached", "-r", "hostile")
+            git("commit", "-q", "--no-verify", "-m", "chore(app): untrack")
+            shutil.rmtree(os.path.join(repo, "hostile"), ignore_errors=True)
+        # Settings of the wrong type stop the commit instead of passing it silently.
+        set_step("sensitive_files", block=".env")
+        write("fresh/.env", "A=1\n")
+        code, out = try_commit(["fresh/.env"], "chore(app): env with broken settings")
+        report(code != 0 and "must be a list of strings" in out, "planted fault: sensitive_files: a block setting that is not a list stops the commit", out)
+        os.remove(os.path.join(repo, "fresh/.env"))
+        set_step("sensitive_files", block=[".env"], allow_paths=["("])
+        write("fresh/.env", "A=1\n")
+        code, out = try_commit(["fresh/.env"], "chore(app): env with a broken regex")
+        report(code != 0 and "bad regular expression" in out, "planted fault: sensitive_files: a broken allow_paths expression stops the commit", out)
+        os.remove(os.path.join(repo, "fresh/.env"))
+        config_path = os.path.join(repo, "insurance.config.json")
+        saved = json.load(open(config_path))
+        del saved["steps"]["sensitive_files"]  # back to the template defaults
+        json.dump(saved, open(config_path, "w"), indent=2)
+        approve()
+        for path in (".git-credentials", "keys/signing.p8", "app.jks", "web/.htpasswd", "scripts/.env.sh", "web/.env.js"):
+            write(path, "x\n")
+            code, out = try_commit([path], "chore(app): add credentials")
+            report(code != 0 and "[sensitive_files]" in out, "planted fault: sensitive_files: %s is stopped" % path, out)
+            os.remove(os.path.join(repo, path))
+        write("tools/id_rsa_helper.py", "x = 1\n")
+        code, out = try_commit(["tools/id_rsa_helper.py"], "chore(app): add a helper")
+        report(code == 0, "sensitive_files: id_rsa_helper.py (a code file) is not stopped", out)
+        os.remove(os.path.join(repo, "tools/id_rsa_helper.py"))
+        write("tools/id_rsa.test.ts", "x = 1\n")
+        code, out = try_commit(["tools/id_rsa.test.ts"], "chore(app): add a test of the key reader")
+        report(code == 0, "sensitive_files: id_rsa.test.ts (a code file named after a key) is not stopped", out)
 
         # 3a. Quiet output: a passing commit prints one line, a stopped one prints everything, as in full output.
         def set_output(mode):
@@ -381,7 +517,7 @@ def main():
         journal_path = os.path.join(repo, ".git", "insurance-stops.tsv")
         journal = open(journal_path).read() if os.path.isfile(journal_path) else ""
         names = {line.split("\t")[1] for line in journal.splitlines() if line.count("\t") >= 4}
-        wanted = {"secret_scan", "message_secret", "message_format", "file_size", "lockfile", "test_shortcuts"}
+        wanted = {"secret_scan", "message_secret", "message_format", "file_size", "lockfile", "test_shortcuts", "sensitive_files"}
         report(wanted <= names, "the stop journal recorded the stops with their step names", "found: %s" % sorted(names))
 
         # 5. Documentation only passes; a step with nothing to check says so.

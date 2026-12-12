@@ -41,6 +41,9 @@ Before the gates are installed, any message is accepted. After it is installed, 
 
 ## Step 2. Install AgentBrakes (1 minute)
 
+Without a clone, `uvx agentbrakes install` run inside your repository does the same as the command below (it needs
+[uv](https://docs.astral.sh/uv/); the options are the same). From a clone:
+
 Open a terminal in the folder that contains `core/` and run:
 
 ```
@@ -55,7 +58,7 @@ Replace `/path/to/myproject` with the path of your repository. You will see:
 ✓ hook: /path/to/myproject/.git/hooks/pre-commit
 ✓ hook: /path/to/myproject/.git/hooks/commit-msg
 
-This installer put 21 files in .agent-brakes/insurance. The settings file has no commands to run.
+This installer put 28 files in .agent-brakes/insurance. The settings file has no commands to run.
 They run on your machine at every commit, so approving means you trust them.
 Type the word approve to approve it (anything else leaves it unapproved): approve
 ✓ approved (fingerprint 7f35fb01e8bc…)

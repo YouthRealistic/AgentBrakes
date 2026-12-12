@@ -7,6 +7,8 @@
   python3 guard_cli.py doctor                   is the hook installed, complete, configured, and really being called
   python3 guard_cli.py rules                    the rule table (Markdown)
   python3 guard_cli.py scan-history             what the guard would have stopped in your past sessions (scan_history.py)
+  python3 guard_cli.py install [options]        install the gates and the guard here, from the package (guard_install.py)
+  python3 guard_cli.py uninstall [options]      take them out again; nothing is deleted for good
 
 `explain` reads the command from the argument, from standard input (`-`) or from a file (`--from-file`),
 so a dangerous sample never has to be typed into a shell. It runs the checks and runs nothing else; it writes
@@ -34,7 +36,7 @@ from guard_files import FILE_TOOLS  # noqa: E402
 from guard_parse import INSTALL_FOLDERS, to_fs  # noqa: E402
 
 REQUIRED_FILES = ("agent_guard.py", "guard_core.py", "guard_parse.py", "guard_rules.py", "guard_checks.py",
-                  "guard_files.py", "guard_log.py", "guard_insurance.py", "guard_data.py")
+                  "guard_files.py", "guard_log.py", "guard_insurance.py", "guard_data.py", "guard_ops.py")
 NEEDED_TOOLS = ("Bash",) + FILE_TOOLS
 KNOWN_KEYS = set(guard_core.DEFAULTS) | {"project_root"}
 
@@ -302,6 +304,10 @@ def doctor(args):
 
 
 def main(argv=None):
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] in (["install"], ["uninstall"]):  # every option goes to install.sh as it is: argparse stays out of it
+        import guard_install  # noqa: E402
+        return guard_install.main((["--uninstall"] if raw[0] == "uninstall" else []) + raw[1:])
     parser = argparse.ArgumentParser(description="Commands for a person who uses the agent guard.")
     parser.add_argument("--project", help="the project folder (default: $CLAUDE_PROJECT_DIR or the nearest project up from here)")
     sub = parser.add_subparsers(dest="action", required=True)
@@ -320,6 +326,8 @@ def main(argv=None):
     p = sub.add_parser("scan-history", help="what the guard would have stopped or asked about in your past sessions "
                                             "(reads local session logs only, changes nothing)")
     scan_history.add_arguments(p)
+    sub.add_parser("install", help="install the commit gates and the guard into your repository (agentbrakes install --help); "
+                                   "`uninstall` takes them out again")
     args = parser.parse_args(argv)
     if os.name == "nt":  # a redirected output on Windows is in the console code page, which has no check marks
         for stream in (sys.stdout, sys.stderr):

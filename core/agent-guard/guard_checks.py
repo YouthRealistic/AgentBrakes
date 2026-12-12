@@ -8,6 +8,7 @@ import os
 import re
 
 import guard_data
+import guard_ops
 from guard_code import CODE_DELETE, DELETE_ARGUMENT, code_literals, deletes  # noqa: F401
 from guard_files import KEY_NAME, classify_read, classify_write, is_secret_file, leads_to_key
 from guard_parse import (is_remote_rsync_place, ESCAPED, SHELLS, command_name, git_subcommand, has_short_flag, is_git, positional, program_form,
@@ -630,6 +631,7 @@ def check_git_extra(g, seg, base):
 
 # ---- entry points ----------------------------------------------------------------------------------
 def check_segment(g, seg, base):
+    guard_ops.check_segment(g, seg)
     check_env_dump(g, seg)  # before the name check: a bare `env` has no command left once wrappers are stripped
     name, args = command_name(seg)
     if not name:

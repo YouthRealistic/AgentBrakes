@@ -5,6 +5,7 @@ search tool (Grep) and for the file names found in shell commands. Standard libr
 import fnmatch
 import glob
 import os
+import posixpath
 import re
 
 from guard_parse import INSTALL_FOLDERS, fold, gpath, to_fs, to_guard
@@ -16,7 +17,8 @@ DEFAULT_SECRET_FILES = [".env", ".env.*", "*.pem", "id_rsa*", "id_ed25519*", ".n
                         "*.keystore", "~/.ssh/**", "~/.aws/credentials"]
 BUILTIN_CHECK_CONFIGS = ["insurance.secrets-baseline.json"]  # the list of known secret findings: always a check setting
 KEY_NAME = "insurance-baseline.key"
-SECRET_FILES_ALLOW = [".env.example", ".env.sample", ".env.template", "*.pub"]
+# Templates hold no secrets: `.env.example`, and its variants `.env.development.local.example` and `.env.dist` (the template name of Symfony).
+SECRET_FILES_ALLOW = [".env.example", ".env.sample", ".env.template", ".env*.example", ".env*.sample", ".env*.template", ".env.dist", "*.pub"]
 CACHE_NAME = "agent-guard.pycache"  # the folder of the guard's compiled code (see `use_bytecode_cache` in the launcher)
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 FILE_TOOLS = WRITE_TOOLS + ("Read", "Grep")
@@ -87,12 +89,41 @@ def git_inner_rule(inner):
     return None
 
 
+# Files that register the hook or the tools an agent may start. The MCP files hold servers: a server is a program the agent
+# starts with its own rights, so adding one is the owner's call. Exact known paths only, not "any file named mcp.json".
+AGENT_SETTINGS_RELATIVE = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".cursor/mcp.json",
+                           ".vscode/mcp.json", ".gemini/settings.json")
+AGENT_SETTINGS_HOME = (".claude/settings.json", ".claude/settings.local.json", ".claude.json", ".cursor/mcp.json",
+                       ".gemini/settings.json", ".codeium/windsurf/mcp_config.json",
+                       "Library/Application Support/Claude/claude_desktop_config.json",  # macOS
+                       ".config/Claude/claude_desktop_config.json",                       # Linux
+                       "AppData/Roaming/Claude/claude_desktop_config.json")               # Windows, the usual place
+DESKTOP_CONFIG = "claude_desktop_config.json"
+
+
+def agent_settings_paths(home):
+    """The user-level agent settings files (case-folded): under the home folder, and under $CLAUDE_CONFIG_DIR when it is set
+    (Claude Code then keeps `.claude.json`, `settings.json` and `settings.local.json` there), and the Claude Desktop file
+    under $APPDATA. A folder given by a link is kept in both forms (as written and as resolved), as in `plugin_roots`."""
+    paths = {home + "/" + fold(rel) for rel in AGENT_SETTINGS_HOME}
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or ""
+    if config:
+        for form in (os.path.abspath(config), os.path.realpath(config)):
+            base = fold(to_guard(form)).rstrip("/")
+            paths.update(base + "/" + name for name in (".claude.json", "settings.json", "settings.local.json"))
+    appdata = os.environ.get("APPDATA") or ""
+    if appdata:
+        for form in (os.path.abspath(appdata), os.path.realpath(appdata)):
+            paths.add(fold(to_guard(form)).rstrip("/") + "/" + fold("Claude/" + DESKTOP_CONFIG))
+    return paths
+
+
 def root_rule(rel):
     if rel == ".git" or rel.startswith(".git/"):
         return git_inner_rule(rel[5:]) if rel.startswith(".git/") else None
     if rel in INSTALL_FOLDERS or rel.startswith(tuple(folder + "/" for folder in INSTALL_FOLDERS)):
         return "AG-SELF-AGENT-CORE"
-    if rel in (".claude/settings.json", ".claude/settings.local.json"):
+    if rel in AGENT_SETTINGS_RELATIVE:
         return "AG-SELF-AGENT-SETTINGS"
     if rel == "insurance.config.json":
         return "AG-SELF-INSURANCE-CONFIG"
@@ -120,7 +151,7 @@ def self_protection_rule(g, path):
             if rule:
                 return rule
     home = fold(g.home)
-    if low in (home + "/.claude/settings.json", home + "/.claude/settings.local.json"):
+    if low in agent_settings_paths(home):
         return "AG-SELF-AGENT-SETTINGS"
     if low in global_git_configs(home):
         return "AG-SELF-GIT-GLOBAL-CONFIG"
@@ -158,10 +189,36 @@ def global_git_configs(home):
     return set(paths)
 
 
+SETTINGS_UNDER_VARIABLE = {"CLAUDE_CONFIG_DIR": (".claude.json", "settings.json", "settings.local.json"),
+                           "APPDATA": ("Claude/" + DESKTOP_CONFIG,), "XDG_CONFIG_HOME": ("Claude/" + DESKTOP_CONFIG,),
+                           "HOME": AGENT_SETTINGS_HOME, "USERPROFILE": AGENT_SETTINGS_HOME}
+
+
+def variable_settings_rule(g, token):
+    """`$CLAUDE_CONFIG_DIR/settings.json`, `${CLAUDE_CONFIG_DIR}/.claude.json`, `$APPDATA/Claude/claude_desktop_config.json`,
+    `%APPDATA%\\Claude\\...`: a known variable in front of a known settings file, judged by the words, whatever the variable
+    holds where the command will run (the shell of the agent may have it set when the guard has not)."""
+    if not g.settings.get("protect_guard_files", True):
+        return None
+    m = re.match(r"^(?:\$\{?([A-Za-z_]\w*)\}?|%([A-Za-z_]\w*)%)[/\\](.+)$", token)
+    if not m:
+        return None
+    names = SETTINGS_UNDER_VARIABLE.get((m.group(1) or m.group(2)).upper(), ())
+    if not names:
+        return None
+    tail = posixpath.normpath(fold(m.group(3)).replace("\\", "/").lstrip("/"))  # `//`, `/./`, `/x/../` collapse; a leading `..` stays
+    if tail == ".." or tail.startswith("../"):
+        return "AG-SELF-AGENT-SETTINGS"  # climbs out of the folder the variable names: it could land on any of them
+    return "AG-SELF-AGENT-SETTINGS" if tail in {fold(n) for n in names} else None
+
+
 def self_protection_rule_for_text(g, token):
     """The same rule for a path that holds a variable we cannot resolve: judged by its literal tail."""
     if not g.settings.get("protect_guard_files", True):
         return None
+    rule = variable_settings_rule(g, token)
+    if rule:
+        return rule
     if fold(gpath.basename(token)) == "insurance.config.json":
         return "AG-SELF-INSURANCE-CONFIG"
     if CACHE_NAME in fold(token).replace("\\", "/").split("/"):
@@ -201,9 +258,15 @@ def is_secret_file(g, path):
 def classify_write(g, token, base):
     """Findings for a write (or delete, move, permission change) to the file named by a command token."""
     path = g.resolve(token, base)
-    if path is None:
+    if path is None or "%" in token:  # `%APPDATA%\\...` is a plain relative name to the resolver
         rule = self_protection_rule_for_text(g, token)
+        if rule is None and path is not None:
+            return classify_write_path(g, path)
         return [(rule, token)] if rule else []
+    return classify_write_path(g, path)
+
+
+def classify_write_path(g, path):
     findings = []
     rule = self_protection_rule(g, path)
     if rule:

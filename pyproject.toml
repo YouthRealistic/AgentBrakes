@@ -1,6 +1,7 @@
 # Lets the guard's commands run without a clone:
 #   uvx agentbrakes scan-history        (once the package is on PyPI)
 #   uvx --from . agentbrakes doctor     (from a checkout)
+#   uvx agentbrakes install             (the commit gates and the guard into the repository you are in)
 # The package is the folder core/agent-guard as it is: nothing is moved, and the hook, the installers and the
 # plugin keep using the same files. Standard library only: the build tool is fetched for the build and nothing
 # is installed next to the package. The version here must equal the one in core/agent-guard/.claude-plugin/plugin.json
@@ -11,7 +12,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentbrakes"
-version = "1.5.0"
+version = "1.6.0"
 description = "Brakes for AI coding agents: a guard that stops destructive commands, bypassed commit checks and reads of secrets, and a scan of what it would have stopped in your past sessions."
 readme = "README.md"
 license = "MIT"
@@ -33,6 +34,11 @@ agentbrakes = "agentbrakes.guard_cli:main"
 [tool.setuptools]
 packages = ["agentbrakes"]
 include-package-data = false
+
+# The non-Python files of the guard, so that `agentbrakes install` can lay the guard out as the clone has it.
+# The installer script and the Insurance package are added to the wheel by setup.py.
+[tool.setuptools.package-data]
+agentbrakes = ["README.md", "settings-fragment.json", "hooks/*.json", "bench/*.jsonl", "bench/*.py", ".claude-plugin/*.json"]
 
 [tool.setuptools.package-dir]
 agentbrakes = "core/agent-guard"

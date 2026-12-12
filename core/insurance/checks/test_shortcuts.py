@@ -40,6 +40,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import insurance_config as cfg  # noqa: E402
+from pathtext import plain, unquote_git  # noqa: E402
 
 KINDS = {
     "focus": [r"\b(?:describe|it|test|context|suite|specify)\s*(?:\.\s*only|\[\s*[\"'`]only[\"'`]\s*\])\s*\(",
@@ -53,7 +54,7 @@ KINDS = {
                          r"\bpytest\.skip\s*\(", r"\bself\.skipTest\s*\(", r"\bt\.Skip(?:Now|f)?\s*\(",
                          r"^\s*skip\b(?=\s*[(\"']).*\b(?:if|unless)\b"],
     "blanket_suppress": [r"@ts-ignore\b", r"@ts-nocheck\b", r"#\s*noqa\b(?!\s*:)", r"#\s*type:\s*ignore\b(?!\[)",
-                         r"\beslint-disable(?:-next-line|-line)?\b(?![ \t]+[@\w])", r"#\s*pylint:\s*disable\s*=\s*all\b",
+                         r"\beslint-disable(?:-next-line|-line)?(?![\w-])(?![ \t]+[@\w])", r"#\s*pylint:\s*disable\s*=\s*all\b",
                          r"//\s*nolint\b(?!:)"],
     "named_suppress": [r"#\s*noqa\s*:", r"#\s*type:\s*ignore\[", r"\beslint-disable(?:-next-line|-line)?[ \t]+[@\w]",
                        r"@ts-expect-error\b", r"#\s*pyright:\s*ignore\b", r"\bbiome-ignore\b",
@@ -92,7 +93,13 @@ def parse_diff(text):
         if line.startswith("diff --git "):
             current, header = None, True  # file headers come only between `diff --git` and the first `@@`
         elif header and line.startswith("+++ "):
-            name = line[4:].strip()
+            name = line[4:].rstrip("\r\n")
+            if name.endswith("\t"):
+                name = name[:-1]  # git puts a tab after a name that holds a space, also after a quoted one
+            if name.startswith('"'):
+                name = unquote_git(name)  # git C-quotes names with non-ASCII letters, tabs, newlines or quotes
+            else:
+                name = name.strip()
             if name != "/dev/null":
                 current = files.setdefault(name[2:] if name.startswith("b/") else name,
                                            {"added": [], "removed": []})
@@ -141,18 +148,18 @@ def check(changes, deleted, settings):
             if grown <= 0:
                 continue
             where = [str(n) for n, t in added if count(patterns, t)][:5]
-            line = "%s:%s %s (%d more)" % (path, ",".join(where), WHAT[kind], grown)
+            line = "%s:%s %s (%d more)" % (plain(path), ",".join(where), WHAT[kind], grown)
             (stops if kind in block else notes).append(line)
         if is_test and ("removed_asserts" in block or "removed_asserts" in warn):
             patterns = compiled["removed_asserts"]
             fewer = sum(count(patterns, t) for t in removed) - sum(count(patterns, t) for _, t in added)
             if fewer > 0:
-                line = "%s: %d assertion%s fewer than before" % (path, fewer, "" if fewer == 1 else "s")
+                line = "%s: %d assertion%s fewer than before" % (plain(path), fewer, "" if fewer == 1 else "s")
                 (stops if "removed_asserts" in block else notes).append(line)
     if "deleted_test_file" in block or "deleted_test_file" in warn:
         for path in deleted:
             if any(rx.search(path) for rx in tests) and not any(rx.search(path) for rx in exempt):
-                line = "%s: a test file is deleted" % path
+                line = "%s: a test file is deleted" % plain(path)
                 (stops if "deleted_test_file" in block else notes).append(line)
     return stops, notes
 

@@ -3,6 +3,13 @@
   "output": "full",
   "steps": {
     "disk_space": { "enabled": true, "min_free_gb": 5 },
+    "sensitive_files": {
+      "enabled": true,
+      "block": [".claude/settings.local.json", "CLAUDE.local.md", ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.p8", "*.jks", "id_rsa", "id_rsa.*", "id_rsa-*", "id_dsa", "id_dsa.*", "id_dsa-*", "id_ecdsa", "id_ecdsa.*", "id_ecdsa-*", "id_ed25519", "id_ed25519.*", "id_ed25519-*", ".npmrc", ".pypirc", ".netrc", ".git-credentials", ".htpasswd", "*.tfvars"],
+      "warn": ["*.sqlite", "*.sqlite3", "*.db"],
+      "safe_suffixes": [".example", ".sample", ".template", ".dist", ".defaults", ".pub"],
+      "allow_paths": []
+    },
     "secret_scan": {
       "enabled": true,
       "allow_paths": [

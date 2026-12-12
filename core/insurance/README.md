@@ -11,6 +11,7 @@ catch now and expensive later. It installs into any git repository with one comm
 | Trouble | Step that stops it |
 |---|---|
 | A key, token or password lands in a file, or in the text of a commit message (history keeps both forever) | `secret_scan` |
+| A whole private file is committed by its name, whatever is inside: `.env`, `.claude/settings.local.json`, a private key, `.npmrc` (local database files only warn) | `sensitive_files` |
 | The commit message ignores the agreed format `type(area): summary` | `commit_message` |
 | A file grows without limit: new code files over the ceiling, big files getting bigger | `file_size` |
 | A test made to "pass" the cheap way: a new `.skip` or `.only`, a test switched off with `@pytest.mark.skip` or `xit`, a check silenced with a bare `# noqa` or `@ts-ignore` (removed assertions and named suppressions are reported, not stopped) | `test_shortcuts` |
@@ -62,6 +63,8 @@ falls back to the defaults in `.agent-brakes/insurance/insurance.config.json`.
 | `lockfile.node_version_file` | e.g. `.nvmrc`; empty means "do not compare the Node version" |
 | `file_size.max_lines` | ceiling for one code file (default 800) |
 | `file_size.code_paths` / `exempt_paths` | regular expressions: which paths count as code, which are exempt |
+| `sensitive_files.block` / `warn` | name patterns (globs, any depth, case ignored) that stop the commit / only report (see below) |
+| `sensitive_files.safe_suffixes` / `allow_paths` | name endings that are never matched (`.example`, `.pub` ...) / regular expressions for paths kept in git on purpose |
 | `test_shortcuts.block` / `warn` | which kinds stop the commit and which are only reported (see below); a kind in neither list is not looked at |
 | `test_shortcuts.test_paths` / `code_paths` / `exempt_paths` | regular expressions: which files are tests, which are code, which are left alone |
 | `commit_message.types` | allowed types (default feat, fix, docs, chore, refactor, test) |
@@ -159,11 +162,44 @@ What it cannot see: a test rewritten to assert less (`assert result` instead of 
 pass with a hard-coded answer, a test that a condition never runs, a skip hidden in a helper or a config file
 (`testPathIgnorePatterns`, `addopts = -k "not slow"`). It is a net for the plain shortcuts, not a judge of test quality.
 
+## Sensitive files
+
+A real and common leak is not a secret found by a pattern but a whole private file committed by its name. Claude Code
+writes the commands you approved, sometimes with a password in them, into `.claude/settings.local.json`, and projects
+often forget to ignore it. The secret scan reads text for key shapes, so a plain database password passes it. The
+`sensitive_files` step looks only at the NAMES of the files the commit adds or changes (never at their contents, and
+it never prints a file). A file the commit deletes is fine: taking it out of git is what you want.
+
+| What | Default | Names |
+|---|---|---|
+| Local settings and notes of the agent | stop | `.claude/settings.local.json`, `CLAUDE.local.md` |
+| Environment files | stop | `.env`, `.env.*` (`.env.production`, `.env.local`) |
+| Private keys | stop | `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.p8`, `*.jks`, `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` (also `id_rsa.old`, `id_rsa-deploy`; a code file such as `id_rsa_helper.py` is not matched) |
+| Files that hold tokens | stop | `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `.htpasswd`, `*.tfvars` |
+| Local databases | note | `*.sqlite`, `*.sqlite3`, `*.db` |
+
+Names match at any depth of the tree, ignoring case. A name that ends with a template or public word is never matched
+(`safe_suffixes`; a code file named after a key, such as `id_rsa.test.ts`, is not matched by the `id_*` names either, while `.env.sh` is still stopped): `.env.example`, `.env.local.example`, `terraform.tfvars.example`, `id_ed25519.pub`. Only the forms in
+the table count: `prod.env` or `config/prod.env.local` are not listed and pass.
+
+A file that is already tracked and only changed now is stopped too: that is the leak. The message prints the way out:
+`git rm --cached -- <file>` (git forgets the file, the file stays on your disk), then put its name in `.gitignore`.
+Keep in mind that a file already committed stays in the history: change the secret that was in it. A project that keeps
+a non-secret file such as `.env` in git on purpose lists exactly that path in `steps.sensitive_files.allow_paths` (a
+regular expression, for example `"^config/\\.env$"`).
+
+A setting of the wrong type (for example `"block": ".env"` instead of a list) stops the commit with a message instead of
+letting everything through. `credentials.json` is not on the list: it is too common as a template name; add it to `block`
+when your project keeps a real one, and use `allow_paths` for the exceptions.
+
+What it cannot see: a private file with an ordinary name (`config.json`, `credentials.txt`), and a secret inside a
+file with a harmless name; the secret scan covers the second case when the secret has a known shape.
+
 ## Where things are
 
 - `gates/`: `pre-commit.sh` (thin entry), `base.sh` (the stop journal), `common.sh` (shared part),
   `commit-msg.sh`, `worktree_gate.sh` (worktree gate with its own self-test), `hook-shim.sh` (the hook file).
-- `checks/`: `secret_scan.py` with `secret_rules.py`, `commit_message.py`, `file_size_ratchet.py`, `test_shortcuts.py`, `lockfile.sh`, `disk_space.sh`,
+- `checks/`: `secret_scan.py` with `secret_rules.py`, `commit_message.py`, `file_size_ratchet.py`, `test_shortcuts.py`, `sensitive_files.py`, `lockfile.sh`, `disk_space.sh`,
   `run_command_step.py`, `insurance_config.py`.
 - The journal: `insurance-stops.tsv` inside the git folder (never committed). Read it with
   `cut -f2 "$(git rev-parse --git-common-dir)/insurance-stops.tsv" | sort | uniq -c`.

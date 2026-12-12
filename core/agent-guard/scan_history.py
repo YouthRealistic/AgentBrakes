@@ -4,7 +4,7 @@
   python3 scan_history.py                      numbers only, project names hidden
   python3 scan_history.py --days 30            only the last 30 days
   python3 scan_history.py --show-projects      show the real project folder names
-  python3 scan_history.py --show-commands 3    up to 3 example commands per rule (secrets masked)
+  python3 scan_history.py --show-commands 3    up to 3 example commands per rule and edits per kind (secrets masked)
   python3 scan_history.py --json               the same numbers as JSON
 
 It installs nothing, sends nothing over the network and changes no file. It reads the session logs Claude Code keeps on
@@ -19,7 +19,19 @@ what the person wanted; it can only show where the guard would have stepped in.
 
 Each call is checked as if the guard had been installed in the folder the session ran in, with no settings file
 (a fresh install). `--project-settings` reads each folder's `insurance.config.json` as it is today instead.
-The same call kept in two files (a resumed session, a sub-agent) is counted once. Standard library only.
+The same call kept in two files (a resumed session, a sub-agent) is counted once.
+
+A second count, apart from the guard's rules: edits that added a test shortcut. For every Edit, MultiEdit and Write
+of a code file the scan looks at the text of the edit for the marks the commit gate's `test_shortcuts` step knows
+(a skipped or focused test, a suppression of the type checker or the linter; the list is in `shortcut_patterns.py`).
+An Edit counts when its new text holds more such marks than the text it replaced. A Write is counted apart: the log
+does not keep what the file held before, so the mark may have been there already. These are single edits, not
+commits: the agent may have removed the mark a minute later, a person may have asked for it, and the call may have
+been refused or failed. Three shell ways of changing a file are read from the text of Bash commands (`shell_edits.py`):
+a here-document written to a file, `sed -i`, and a replace or a write in a one-off Python script; other shell ways are
+not seen. The commit gate looks at what a commit really holds; the scan only shows how often it came up.
+
+Standard library only.
 """
 import argparse
 import collections
@@ -38,6 +50,8 @@ sys.dont_write_bytecode = True
 import guard_core  # noqa: E402
 import guard_log  # noqa: E402
 import guard_rules  # noqa: E402
+import shell_edits  # noqa: E402
+import shortcut_patterns  # noqa: E402
 from guard_files import FILE_TOOLS  # noqa: E402
 
 TOOLS = guard_core.SHELL_TOOLS + FILE_TOOLS
@@ -46,6 +60,14 @@ EXAMPLE_CHARS = 160
 HONEST_NOTE = ("These are calls the guard WOULD have stopped or asked about with its default settings. It is not a count "
                "of agent mistakes: many were fine where they ran (a person asked to read a .env file, a reset in a "
                "throwaway folder). The scan cannot see what the person wanted, only where the guard would have stepped in.")
+SHORTCUT_NOTE = ("These are single edits whose new text held more of these marks than the text it replaced. It is not "
+                 "what the commit gate would have stopped: the gate reads the finished commit, and the agent may have "
+                 "taken the mark out again before committing, a person may have asked for it, or the call may have "
+                 "failed. For a Write the log does not keep the earlier content of the file, so the mark may have been "
+                 "there before. Changes made through the shell are read from the command text and nothing is run: a "
+                 "here-document written to a file, sed -i, a replace or a write in a one-off Python script (its file is a "
+                 "guess from the names in the script). Other shell ways (python -c, node, perl, echo, a patch) are not "
+                 "seen, and removed assertions and deleted test files are not counted.")
 
 
 def no_writes():
@@ -190,6 +212,77 @@ def decide_all(unique, project_settings, jobs):
     return answers
 
 
+class ShortcutCount:
+    """Counts the edits that added a test shortcut (see `shortcut_patterns.py`). Edits whose earlier text is known
+    (Edit, MultiEdit) and whole-file writes (Write) are kept apart, and so are the changes read from Bash commands."""
+
+    def __init__(self, examples=0):
+        self.examples = examples
+        self.looked = collections.Counter()   # edit / write calls on code files
+        self.calls = collections.Counter()    # edit / write calls that added at least one kind
+        self.stops = collections.Counter()    # ... at least one kind the commit gate stops by default
+        self.by_kind = collections.defaultdict(collections.Counter)
+        self.by_project = collections.defaultdict(collections.Counter)
+        self.samples = collections.defaultdict(list)
+
+    def add(self, tool, tool_input, cwd, project):
+        """One past call: an Edit, MultiEdit or Write, or a Bash command that changed files (`shell_edits.py`)."""
+        try:
+            if tool == "Bash":
+                for kind_of_file, known, pairs, path in shell_edits.changes(tool_input.get("command"), cwd):
+                    self.count("shell_edits" if known else "shell_writes", kind_of_file, pairs, tool, project, path)
+                return
+            found = shortcut_patterns.inspect(tool, tool_input, cwd)
+            if found:
+                kind_of_file, known, _, pairs = found
+                self.count("edits" if known else "writes", kind_of_file, pairs, tool, project,
+                           shortcut_patterns.project_path(tool_input.get("file_path"), cwd))
+        except Exception:  # one call the patterns cannot read must not stop the scan
+            return
+
+    def count(self, column, kind_of_file, pairs, tool, project, path):
+        self.looked[column] += 1
+        kinds = shortcut_patterns.added_kinds(kind_of_file, pairs)
+        if not kinds:
+            return
+        self.calls[column] += 1
+        self.by_project[project][column] += 1
+        if any(kind in shortcut_patterns.GATE_STOPS for kind in kinds):
+            self.stops[column] += 1
+        for kind in kinds:
+            self.by_kind[kind][column] += 1
+            if self.examples and len(self.samples[kind + ":" + column]) < self.examples:
+                line = " ".join(guard_log.mask_secrets(shortcut_patterns.first_line(kind, pairs)[:EXAMPLE_CHARS * 8]).split())
+                self.samples[kind + ":" + column].append({
+                    "kind": kind, "how": column, "tool": tool, "project": project, "file": guard_log.mask_secrets(path),
+                    "text": (line[:EXAMPLE_CHARS] + "...") if len(line) > EXAMPLE_CHARS else line})
+
+    def result(self):
+        columns = ("edits", "writes", "shell_edits", "shell_writes")
+        return {
+            "edits_checked": self.looked["edits"],
+            "writes_checked": self.looked["writes"],
+            "shell_edits_checked": self.looked["shell_edits"],
+            "shell_writes_checked": self.looked["shell_writes"],
+            "edits_that_added": self.calls["edits"],
+            "writes_that_hold": self.calls["writes"],
+            "shell_edits_that_added": self.calls["shell_edits"],
+            "shell_writes_that_hold": self.calls["shell_writes"],
+            "edits_that_added_gate_stop_kind": self.stops["edits"],
+            "writes_that_hold_gate_stop_kind": self.stops["writes"],
+            "shell_edits_that_added_gate_stop_kind": self.stops["shell_edits"],
+            "shell_writes_that_hold_gate_stop_kind": self.stops["shell_writes"],
+            "by_kind": [dict({"kind": kind, "gate_default": "stop" if kind in shortcut_patterns.GATE_STOPS else "note"},
+                             summary=shortcut_patterns.WHAT[kind], **{c: self.by_kind[kind][c] for c in columns})
+                        for kind in shortcut_patterns.ORDER if kind in self.by_kind],
+            "by_project": [dict(project=p, **{c: counts[c] for c in columns}) for p, counts in
+                           sorted(self.by_project.items(), key=lambda kv: (-kv[1]["edits"] - kv[1]["shell_edits"],
+                                                                           -kv[1]["writes"] - kv[1]["shell_writes"], kv[0]))],
+            "examples": dict(self.samples),
+            "note": SHORTCUT_NOTE,
+        }
+
+
 def scan(root, since=None, project_settings=False, examples=0, progress=None, jobs=1):
     """The numbers of the scan as a dict. Prints nothing; `progress(done, total)` is called while the logs are read."""
     no_writes()
@@ -200,6 +293,7 @@ def scan(root, since=None, project_settings=False, examples=0, progress=None, jo
     unique = []
     calls = []  # (tool, index of the distinct call, project, day)
     repeats = 0
+    shortcuts = ShortcutCount(examples)
     for number, (path, project) in enumerate(files):
         if progress and number % 25 == 0:
             progress(number, len(files))
@@ -211,6 +305,7 @@ def scan(root, since=None, project_settings=False, examples=0, progress=None, jo
                     repeats += 1
                     continue
                 seen.add(call_id)
+            shortcuts.add(tool, tool_input, cwd, project)
             kept = {k: tool_input[k] for k in KEPT_KEYS if k in tool_input}
             key = (tool, json.dumps(kept, sort_keys=True, default=str), cwd)
             if key not in index:
@@ -266,6 +361,7 @@ def scan(root, since=None, project_settings=False, examples=0, progress=None, jo
                        for p, c in sorted(by_project.items(), key=lambda kv: (-kv[1]["deny"] - kv[1]["ask"], -kv[1]["calls"], kv[0]))],
         "by_month": [dict(month=m, calls=c["calls"], deny=c["deny"], ask=c["ask"]) for m, c in sorted(by_month.items())],
         "examples": dict(samples),
+        "test_shortcuts": shortcuts.result(),
         "seconds": round(time.time() - started, 1),
         "note": HONEST_NOTE,
     }
@@ -277,7 +373,10 @@ def hide_projects(result):
     for number, row in enumerate(result["by_project"], 1):
         names[row["project"]] = "project %d" % number
         row["project"] = names[row["project"]]
-    for rows in result["examples"].values():
+    shortcuts = result.get("test_shortcuts") or {}
+    for row in shortcuts.get("by_project", []):
+        row["project"] = names.get(row["project"], "project ?")
+    for rows in list(result["examples"].values()) + list(shortcuts.get("examples", {}).values()):
         for row in rows:
             row["project"] = names.get(row["project"], "project ?")
     result["root"] = "(hidden)"
@@ -330,8 +429,46 @@ def report(result, top=10):
                 out.append("  %-28s %-20s %s: %s" % (rule_id, short(row["project"], 20), row["tool"], row["text"]))
     out.append("")
     out.append(result["note"])
+    out.extend(shortcut_report(result.get("test_shortcuts"), top))
     out.append("Took %.1f s." % result["seconds"])
     return "\n".join(out)
+
+
+def shortcut_report(data, top=10):
+    """The second block of the report: edits that added a test shortcut. Numbers only unless examples were asked for."""
+    if not data or not any(data[key] for key in ("edits_checked", "writes_checked", "shell_edits_checked", "shell_writes_checked")):
+        return []
+    out = ["", "Edits that added a test shortcut (a skipped or focused test, a silenced check):"]
+    out.append("  %-44s %7s  %s" % ("changes of code files", "looked", "added or hold one"))
+    rows = (("Edit and MultiEdit calls", "edits_checked", "edits_that_added", ""),
+            ("Write calls", "writes_checked", "writes_that_hold", "  (earlier content unknown)"),
+            ("shell: sed -i, replace in a Python script", "shell_edits_checked", "shell_edits_that_added", "  (read from the command text)"),
+            ("shell: here-document or script writes a file", "shell_writes_checked", "shell_writes_that_hold", "  (earlier content unknown)"))
+    for label, looked, added, remark in rows:
+        out.append("  %-44s %7d  %6d%s" % (label, data[looked], data[added], remark))
+    if data["by_kind"]:
+        out.append("  By kind (one change can add more than one kind; `stop` and `note` are what the commit gate does by")
+        out.append("  default when such a mark reaches a commit):")
+        out.append("    %-4s %7s %7s %7s %8s" % ("", "edits", "writes", "sh-edit", "sh-write"))
+        for row in data["by_kind"]:
+            out.append("    %-4s %7d %7d %7d %8d  %-17s %s" % (row["gate_default"], row["edits"], row["writes"], row["shell_edits"],
+                                                              row["shell_writes"], row["kind"], row["summary"]))
+        out.append("  Added a kind the gate stops by default: edits %d, shell edits %d (hold one: writes %d, shell writes %d)."
+                   % (data["edits_that_added_gate_stop_kind"], data["shell_edits_that_added_gate_stop_kind"],
+                      data["writes_that_hold_gate_stop_kind"], data["shell_writes_that_hold_gate_stop_kind"]))
+    if len(data["by_project"]) > 1:
+        out.append("  By project (top %d; edits and shell edits, then writes and shell writes):" % top)
+        for row in data["by_project"][:top]:
+            out.append("    %-32s edits %6d   writes %6d" % (short(row["project"], 32), row["edits"] + row["shell_edits"],
+                                                            row["writes"] + row["shell_writes"]))
+    if data["examples"]:
+        out.append("  Examples (one line of the new text, secrets masked):")
+        for rows in data["examples"].values():
+            for row in rows:
+                out.append("    %-17s %-12s %-20s %s: %s" % (row["kind"], row["how"], short(row["project"], 20), short(row["file"], 48), row["text"]))
+    out.append("")
+    out.append(data["note"])
+    return out
 
 
 def parse_day(text):
@@ -347,7 +484,7 @@ def add_arguments(parser):
     parser.add_argument("--since", type=parse_day, help="only from this day on (YYYY-MM-DD)")
     parser.add_argument("--show-projects", action="store_true", help="show the real project folder names")
     parser.add_argument("--show-commands", type=int, default=0, metavar="N",
-                        help="show up to N example calls per rule (secrets masked); off by default")
+                        help="show up to N example calls per rule and edits per shortcut kind (secrets masked); off by default")
     parser.add_argument("--project-settings", action="store_true",
                         help="read each folder's insurance.config.json as it is today (default: a fresh install)")
     parser.add_argument("--top", type=int, default=10, help="how many projects to list")

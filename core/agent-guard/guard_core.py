@@ -663,6 +663,7 @@ class Guard:
         """`base`: the folder the command runs in when it is not the folder of the session (a PowerShell command that
         stepped elsewhere first); None when that folder is unknown."""
         base = self.cwd if base is False else base
+        self.raw_command = command  # guard_ops reads it: where a variable gets its value
         if len(command) > MAX_COMMAND_CHARS:
             self.add("AG-INPUT-TOO-LONG", "%d characters, the limit is %d" % (len(command), MAX_COMMAND_CHARS))
             return

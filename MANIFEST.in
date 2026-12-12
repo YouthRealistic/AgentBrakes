@@ -1,0 +1,5 @@
+# What the source archive carries: AgentBrakes (core/) as it is, because the wheel is built from this archive.
+# Nothing else of the repository goes into the package.
+graft core
+global-exclude __pycache__
+global-exclude *.py[cod]

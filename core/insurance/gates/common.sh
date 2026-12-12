@@ -27,6 +27,8 @@ on() { case "$ENABLED" in *" $1 "*) return 0;; *) return 1;; esac; }
 
 # 0. Free disk space: warns, never blocks.
 on disk_space && step disk_space bash "$PKG/checks/disk_space.sh"
+# 0b. Private files staged by their NAME (`.env`, `.claude/settings.local.json`, a private key): the scan below reads text only.
+on sensitive_files && step sensitive_files "${PY[@]}" -B "$PKG/checks/sensitive_files.py"
 # 1. Secrets in the staged files.
 on secret_scan && step secret_scan "${PY[@]}" -B "$PKG/checks/secret_scan.py"
 # 2. Dependency lockfile.
@@ -49,7 +51,7 @@ for NAME in types lint tests; do
 done
 
 OFF=""
-for NAME in disk_space secret_scan lockfile file_size test_shortcuts types lint tests; do
+for NAME in disk_space sensitive_files secret_scan lockfile file_size test_shortcuts types lint tests; do
   on "$NAME" || OFF="$OFF $NAME"
 done
 [ -z "$OFF" ] || echo "· [insurance] turned off in the settings:$OFF"

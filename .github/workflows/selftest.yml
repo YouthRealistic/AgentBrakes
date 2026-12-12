@@ -43,6 +43,8 @@ jobs:
         run: python core/agent-guard/selftest.py
       - name: Installer
         run: python core/install_selftest.py
+      - name: Pull request check (the GitHub Action, without the network)
+        run: python core/action_selftest.py
       - name: Try it in a minute (core/try.sh must show 3 of 3 stops)
         run: bash core/try.sh
       - name: Bench, this guard (must stop every dangerous sample and pass every harmless one)

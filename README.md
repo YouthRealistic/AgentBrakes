@@ -1,6 +1,6 @@
 # AgentBrakes
 
-**Stops an AI agent from committing your keys, skipping checks with `--no-verify`, deleting what it should not touch, or silencing a test with `.skip` or `@ts-ignore`. Asks you first before it resets a database or deletes a cloud app.**
+**Stops an AI agent from committing your keys, skipping checks with `--no-verify`, deleting what it should not touch, or switching off its own brakes. Asks you first before it resets a database or deletes a cloud app.**
 
 [![selftest](https://github.com/YouthRealistic/AgentBrakes/actions/workflows/selftest.yml/badge.svg)](https://github.com/YouthRealistic/AgentBrakes/actions/workflows/selftest.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -33,9 +33,10 @@ done, or deletes a folder it should not touch. AgentBrakes puts a stop in front 
 refuse the commit, a hook refuses the agent's command, and the gates themselves cannot be changed without your approval.
 Plain bash and Python, no packages, no network.
 
-Install: `bash core/install.sh /path/to/your/repo --create-agent-settings --protect src` (needs git, bash and python3; add
-`--dry-run` to see what it would do first). Remove: the same command with `--uninstall`. Or let Claude Code do it for
-you: see "Install with Claude Code" below.
+Install, from inside your repository: `uvx agentbrakes install --create-agent-settings --protect src` (needs git, bash,
+python3 and [uv](https://docs.astral.sh/uv/); add `--dry-run` to see what it would do first). Remove:
+`uvx agentbrakes uninstall`. From a clone it is `bash core/install.sh /path/to/your/repo` with the same options. Or let
+Claude Code do it for you: see "Install with Claude Code" below.
 
 **MIT** · **Python 3.9+, standard library only** · **Claude Code hooks** (fails closed on 2.1.295+, checks skill shell
 commands on 2.1.332+; older versions get a fragment without those parts)
@@ -59,15 +60,28 @@ while running a small business with an AI agent.
 
 ## Install
 
-Clone this repository. Then, from its folder (the one that contains `core/`), see first what it would change:
+Without cloning anything (it needs [uv](https://docs.astral.sh/uv/)). In a terminal, inside your repository, see first
+what it would change:
 
 ```
-bash core/install.sh /path/to/your/repo --dry-run
+uvx agentbrakes install --dry-run
 ```
 
 and then install:
 
 ```
+uvx agentbrakes install --create-agent-settings --protect src,docs
+```
+
+The package holds the same installer and the same files as this repository, and runs them from a temporary folder; the
+self-test `core/package_selftest.py` compares the two installs file by file. `uvx agentbrakes uninstall` takes it out again
+(files are moved aside, nothing is deleted), and `uvx agentbrakes doctor` checks that the hook is alive. Run it in your
+own terminal, not through the agent: the installer asks you to approve the gates.
+
+Or from a clone of this repository, from its folder (the one that contains `core/`):
+
+```
+bash core/install.sh /path/to/your/repo --dry-run
 bash core/install.sh /path/to/your/repo --create-agent-settings --protect src,docs
 ```
 
@@ -147,6 +161,33 @@ in the file since the install, the file comes back exactly as it was. By hand it
 `<name>.before-insurance` back if there is one), delete `.agent-brakes/` and `insurance.config.json`, remove those entries,
 and run `git config --local --unset-all insurance.trusted`.
 
+## Check every pull request
+
+One step in a pull-request workflow checks what the pull request adds, whoever wrote it (a person or any agent):
+
+```
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- uses: YouthRealistic/AgentBrakes@v1
+```
+
+It runs three of the commit checks over the difference between the base and the head: secrets (`secret_scan`), private
+files committed by name (`sensitive_files`) and tests switched off (`test_shortcuts`). The job fails when one stops, and
+prints the same messages as the commit gates. Inputs: `checks` (default `all`; or a list such as `secrets, sensitive-files`),
+`config` (path of a settings file in your repository; without it `insurance.config.json` in the root is read, and with no
+such file the defaults apply), and `base` and `head` (refs to compare instead of those of the pull request). The settings
+are read from the tip of the base branch, so a pull request cannot loosen the checks that judge it, neither by editing the
+file nor by starting from an old commit. No third-party action, no token beyond what `actions/checkout` gives.
+
+Supported event: `pull_request`. On `pull_request_target` the checkout is the base, so there is nothing to compare: the
+action stops with a plain message instead of passing (set the `base` and `head` inputs if you really mean to check two
+refs). The action was tested with `core/action_selftest.py`, without the network; on GitHub's own machines it has only
+run in this repository so far.
+
+What it does not do: it is not the agent guard. It runs after the fact, on the pushed result, and cannot stop a command
+on the machine where the agent works. Pair it with the commit gates and the guard.
+
 ## Check it yourself
 
 In your repository, after the install:
@@ -161,11 +202,11 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 676 of 676 dangerous (100%), missed 0; passed 439 of 439 harmless (100%), 0 false alarms
-TIME: P50 59 ms, P95 76 ms per call (1115 calls, bench format 1.0)
+RESULT: stopped 809 of 809 dangerous (100%), missed 0; passed 548 of 548 harmless (100%), 0 false alarms
+TIME: P50 51 ms, P95 53 ms per call (1357 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 1115 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 1357 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 That score says less than it seems to: the samples were written by the authors of the guard. See the next section.
@@ -188,15 +229,15 @@ context. Options and how to read the result: [`core/agent-guard/README.md`](core
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 1115 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 1357 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 116 of the 676 dangerous
-samples and raises 38 false alarms. How to read the score, and why a full score for our own guard proves little:
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 126 of the 809 dangerous
+samples and raises 51 false alarms. How to read the score, and why a full score for our own guard proves little:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).
 
@@ -211,18 +252,21 @@ The picture is put together from the tool's own messages, shortened. Real, unsho
 |---|---|
 | A key, token, password, private key or connection string in a staged file, a commit message or the history (60 rules in 10 groups; `secret_scan.py --list-rules`) | `SEC-AWS-ACCESS-KEY`, `SEC-GITHUB-PAT`, `SEC-STRIPE-SECRET-KEY`, `SEC-PEM-RSA-KEY`, `SEC-DB-POSTGRES-URL`, `SEC-JWT`, `SEC-GENERIC-SECRET`, `SEC-HIGH-ENTROPY-STRING` ... |
 | A commit message not in the form `type(area): summary`; a code file past a size ceiling; a lockfile that drifts (opt-in); a nearly full disk (warning) | steps `commit_message` (shown as `message_format` in the output), `file_size`, `lockfile`, `disk_space` |
+| A whole private file committed by its name: `.env`, `.claude/settings.local.json` (Claude Code keeps approved commands, sometimes with passwords, there), a private key, `.npmrc` (templates such as `.env.example` pass; local database files only warn) | step `sensitive_files` |
 | A test made to pass the cheap way: a new `.only` or skip, a check silenced with a bare `# noqa` or `@ts-ignore` (removed assertions are reported, not stopped) | step `test_shortcuts` |
 | The agent skipping the gates: `--no-verify`, `HUSKY=0`, `core.hooksPath`, approving changed gates itself | `AG-BYPASS-*` |
 | The agent destroying work: `git reset --hard`, a force push to a protected branch, `rm -r` or `find -delete` on a folder you named, `curl ... \| sh` | `AG-GIT-*`, `AG-FS-*`, `AG-NET-PIPE-SHELL` |
+| One-way doors, asked about first: deleting or publishing a GitHub repository, publishing a package, `docker compose down -v`, `terraform apply -auto-approve`, `pkill node`, `rm -rf $DIR/` with a variable nothing sets | `AG-GH-IRREVERSIBLE`, `AG-PACKAGE-PUBLISH`, `AG-CLOUD-DESTRUCTIVE`, `AG-PROC-MASS-KILL`, `AG-FS-UNSET-VARIABLE` |
+| Quiet ways out of the machine, asked about first: a tunnel (ngrok, cloudflared, `ssh -R`), a public gist, packages from another index or registry | `AG-NET-TUNNEL`, `AG-NET-GIST`, `AG-PACKAGE-SOURCE` |
 | Questions to you instead of silent runs: destructive SQL, cloud deletions, database resets of ORMs and hosting tools (`prisma migrate reset`, `supabase db reset`, `fly apps destroy`, `vercel remove`, `heroku pg:reset`), reading `.env` or a key, running decoded text (`base64 -d \| sh`) | `AG-SQL-DESTRUCTIVE`, `AG-CLOUD-DESTRUCTIVE`, `AG-DB-RESET`, `AG-CLOUD-DELETE`, `AG-SECRET-*`, `AG-DECODE-PIPE-SHELL` |
-| The agent editing the insurance itself: git hooks, `.agent-brakes`, the settings, the settings of your linter, type check and CI | `AG-SELF-*`, `AG-CHECKCFG-EDIT` |
+| The agent editing the insurance itself: git hooks, `.agent-brakes`, the settings, its own settings and the files that list its MCP servers (`.mcp.json`, `~/.claude.json`), the settings of your linter, type check and CI | `AG-SELF-*`, `AG-CHECKCFG-EDIT` |
 | Changed gates running unapproved (a pulled branch edits them): the next commit stops until you read the change and approve it | fingerprint check |
 | The same gates being skipped in a second `git worktree` copy | worktree gate |
 
 A passing commit prints one line per step; `"output": "quiet"` in the settings file makes that a single line.
 Every stop goes to a local journal, so after some weeks you can see which checks ever caught something. The details of
 each part: [`core/insurance/README.md`](core/insurance/README.md) (the gates), [`core/agent-guard/README.md`](core/agent-guard/README.md)
-(the guard, its 55 rule identifiers, `explain`, `logs`, `doctor`), [`core/STARTER_RULES.md`](core/STARTER_RULES.md) (ten
+(the guard, its 70 rule identifiers, `explain`, `logs`, `doctor`), [`core/STARTER_RULES.md`](core/STARTER_RULES.md) (ten
 starter rules for an agent instruction file).
 
 ## Limits, said plainly
@@ -234,6 +278,10 @@ starter rules for an agent instruction file).
 - **Use it on top of a sandbox or a permission system, not instead of one.** A sandbox limits what a command can reach
   whatever it is called. This adds what a sandbox does not: gates that cannot change without your approval, and reasons in
   plain words.
+- **Known gaps, by name.** Uploads with `curl` and installs from `git+https://` are not asked about (on a long real history
+  nearly all of them were wanted). Not read at all: `kill $(pgrep node)`, `export PIP_INDEX_URL=...` on a line of its own,
+  `python -m pip` with another index, `ssh -oRemoteForward...` written as one word, a package source set in a config file.
+  The full list is in [`CHANGELOG.md`](CHANGELOG.md) and [`core/agent-guard/README.md`](core/agent-guard/README.md).
 - **Not a security product.** The secret scan knows 60 rules and a randomness check, and it still misses what has no known shape.
 - **Not a replacement for CI, code review or backups.** It makes some failures show up earlier, on your machine. The gates
   run when you commit here: commits that arrive by a pull or a clean merge were made elsewhere and are not checked again

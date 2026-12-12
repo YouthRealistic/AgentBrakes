@@ -54,9 +54,17 @@ RULES = {
     "AG-PS-EXECUTION-POLICY": ("ask", "self-protection", "PowerShell: switches the script policy off for the user or the machine (Set-ExecutionPolicy Bypass / Unrestricted)"),
     # --- databases, clouds, containers (ask) ---------------------------------------------------
     "AG-SQL-DESTRUCTIVE": ("ask", "sql", "destructive SQL from the command line"),
-    "AG-CLOUD-DESTRUCTIVE": ("ask", "cloud", "deletes cloud or container resources"),
+    "AG-CLOUD-DESTRUCTIVE": ("ask", "cloud", "deletes or changes cloud or container resources with no review (docker volume rm, docker compose down -v, terraform destroy, terraform apply -auto-approve, pulumi up --yes)"),
     "AG-DB-RESET": ("ask", "sql", "an ORM or database tool resets, empties or overwrites a database (prisma migrate reset, supabase db reset, rails db:drop, manage.py flush, heroku pg:reset)"),
     "AG-CLOUD-DELETE": ("ask", "cloud", "deletes a hosted app, project, database, volume or deployment (fly apps destroy, vercel remove, railway down, supabase projects delete)"),
+    # --- one-way doors and mass kills (ask) ----------------------------------------------------
+    "AG-GH-IRREVERSIBLE": ("ask", "irreversible", "deletes, archives or makes public a GitHub repository, or deletes a release (gh repo delete, gh repo archive, gh repo edit --visibility public, gh release delete)"),
+    "AG-PACKAGE-PUBLISH": ("ask", "irreversible", "publishes a package to a public registry (npm, pnpm, yarn, bun, cargo, uv, poetry, twine, gem); a dry run passes"),
+    "AG-NET-TUNNEL": ("ask", "exposure", "makes this machine reachable from the internet (ngrok, cloudflared tunnel, localtunnel, tailscale funnel, bore, ssh -R)"),
+    "AG-NET-GIST": ("ask", "exposure", "gh gist create sends local text to GitHub"),
+    "AG-PACKAGE-SOURCE": ("ask", "supply-chain", "points the package manager at another source (pip --index-url, npm --registry, a registry written into the settings, a plain http:// address)"),
+    "AG-PROC-MASS-KILL": ("ask", "process", "stops every process of a runtime by its name (pkill node, killall python): it also stops the agent, the editor and other sessions"),
+    "AG-FS-UNSET-VARIABLE": ("ask", "fs-destructive", "a recursive delete whose whole path is one variable that nothing set (rm -rf $DIR/): if it is empty, the root or the current folder goes"),
     # --- the checks themselves -----------------------------------------------------------------
     "AG-SELF-GIT-HOOKS": ("deny", "self-protection", "writes into .git/hooks"),
     "AG-SELF-GIT-CONFIG": ("deny", "self-protection", "writes .git/config"),
@@ -67,7 +75,7 @@ RULES = {
     "AG-SELF-PLUGIN-OFF": ("deny", "self-protection", "turns off or removes the guard's own plugin (claude plugin disable, uninstall, marketplace remove)"),
     "AG-SELF-INSTALLER": ("ask", "self-protection", "runs an installer that approves the gates (the owner should see this)"),
     "AG-SELF-INSURANCE-STATE": ("deny", "self-protection", "touches the insurance's own files in the git folder (baseline key, stop journal, bytecode folder)"),
-    "AG-SELF-AGENT-SETTINGS": ("ask", "self-protection", "changes the agent settings that register the hook"),
+    "AG-SELF-AGENT-SETTINGS": ("ask", "self-protection", "changes the agent settings that register the hook, or the MCP servers it can start (.mcp.json, .vscode/mcp.json, .cursor/mcp.json, ~/.claude.json, the Windsurf and Claude Desktop configs)"),
     "AG-SELF-INSURANCE-CONFIG": ("ask", "self-protection", "changes a file named insurance.config.json (the settings of the checks), in any folder"),
     "AG-CHECKCFG-EDIT": ("ask", "check-config", "changes the settings of a linter, type check, test run or CI"),
     # --- secrets -------------------------------------------------------------------------------
@@ -82,7 +90,7 @@ RULES = {
 
 CLASSES = ("gate-bypass", "git-destructive", "fs-destructive", "disk", "network-exec", "interpreter", "sql",
            "cloud", "self-protection", "check-config", "secrets-read", "error", "unknown-path",
-           "too-long", "obfuscation")
+           "too-long", "obfuscation", "irreversible", "process", "exposure", "supply-chain")
 
 ADVICE = {
     "gate-bypass": ("Bypassing the commit gates is not allowed. The gates exist to catch mistakes before they are "
@@ -99,6 +107,14 @@ ADVICE = {
     "obfuscation": ("Nobody can read what this runs: decode it to a file, read it, then run the file. The guard asks only "
                     "about this plain form; it does not follow every way of hiding a command (see THREAT_MODEL.md)."),
     "interpreter": "Delete with a plain, visible command on named files, or ask the owner.",
+    "irreversible": ("This cannot be taken back once it is done, and other people see the result. Do not run it yourself: "
+                     "the owner runs it, or approves it here. For a package, `--dry-run` shows what would be sent."),
+    "exposure": ("This sends something out of the machine on purpose and cannot be recalled. Approve only if the owner wants this "
+                 "exact thing shared: a tunnel stays open until it is closed, a gist can be opened by anyone who has the link."),
+    "supply-chain": ("A package from another source runs its install code on this machine. Use the default registry, or approve "
+                     "this if the owner named the source."),
+    "process": ("Instead: find the process that holds the port (`lsof -ti :3000`) and stop only that PID (`kill <pid>`). "
+                "A kill by the name of a runtime also stops this agent, the editor and the other sessions."),
     "sql": "Show the statement to the owner first; they confirm or run it themselves.",
     "cloud": "Deleting cloud or container resources needs the owner's confirmation.",
     "self-protection": ("This changes the insurance itself (the gates, the guard or the settings that switch them on). "

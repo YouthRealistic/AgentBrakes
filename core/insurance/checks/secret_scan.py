@@ -31,6 +31,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import insurance_config as cfg  # noqa: E402
 import secret_rules as sr  # noqa: E402
+from pathtext import plain  # noqa: E402
 
 ALLOW_MARK = "insurance:allow-secret"
 BASELINE_DEFAULT = "insurance.secrets-baseline.json"
@@ -366,13 +367,13 @@ def run_gate(scanner, settings, base_override):
         print("✗ [secret_scan] %d possible secret(s) in the staged files (values are not printed):" % len(new))
         if problem:
             print("  note: " + problem)
-        show_list(new, lambda f: "  · %s, line %d: %s" % (f.path, f.line, label(f.rule)))
+        show_list(new, lambda f: "  · %s, line %d: %s" % (plain(f.path), f.line, label(f.rule)))
         advice()
         return 1
     note = ", %d known from the baseline not counted" % len(found) if found else ""
     extra = ", %d skipped as binary or large" % skipped if skipped else ""
     for path in getattr(scanner, "too_large", [])[:10]:
-        print("⚠ [secret_scan] NOT scanned, larger than %d bytes: %s" % (MAX_FILE, path))
+        print("⚠ [secret_scan] NOT scanned, larger than %d bytes: %s" % (MAX_FILE, plain(path)))
     print("✓ [secret_scan] no new secrets found (%d file(s)%s%s)" % (count, extra, note))
     return 0
 
@@ -405,7 +406,7 @@ def run_history(scanner, settings, base_override):
 
         def row(f):
             more = "  [also in %d later commit(s)]" % f.more if f.more else ""
-            return "  · %s  %s, line %d: %s  %s%s" % (f.commit[:12], f.path, f.line, label(f.rule), sr.mask(f.value), more)
+            return "  · %s  %s, line %d: %s  %s%s" % (f.commit[:12], plain(f.path), f.line, label(f.rule), sr.mask(f.value), more)
         show_list(new, row)
         advice(history=True)
         return 1
@@ -472,7 +473,7 @@ def run_baseline(command, scanner, settings, args):
         print("baseline: %s (%d entr%s)" % (path, len(old), "y" if len(old) == 1 else "ies"))
         for entry in sorted(old.values(), key=lambda e: (e["path"], e["line"])):
             stale = bool(key) and entry["source"] == "tree" and entry["fingerprint"] not in tree_now
-            print("  · %s, line %s: %s [%s]%s" % (entry["path"], entry["line"], entry["rule"], entry["source"],
+            print("  · %s, line %s: %s [%s]%s" % (plain(entry["path"]), entry["line"], entry["rule"], entry["source"],
                                                  "  no longer found: remove with --baseline-update" if stale else ""))
         return 0
     kept = {}

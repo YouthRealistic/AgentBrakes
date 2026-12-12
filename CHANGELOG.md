@@ -1,5 +1,95 @@
 # Changelog
 
+## 1.6.0
+
+- Install without cloning: `uvx agentbrakes install [repository] [--create-agent-settings] [--protect src,docs] [--dry-run]`,
+  `uvx agentbrakes uninstall` and `uvx agentbrakes doctor`. The wheel now carries the installer and the commit gates next to
+  the guard (`agentbrakes/_open/`, put there by the new `setup.py`), and runs the same `core/install.sh` from a temporary
+  folder. `core/package_selftest.py` builds the wheel, installs it into a clean environment and compares the result file by
+  file with an install from a clone; a wheel with a file missing is caught. The command never approves the gates for you:
+  that stays a step at your own keyboard. Not tested yet: Windows and Linux through the package (the installer itself is
+  tested there from a clone).
+- **A gap in 1.5.0, closed here.** The `test_shortcuts` step of 1.5.0 did not look at a test file whose name git writes in
+  quotes (a name with non-ASCII letters, a tab or a quote): a `.skip` or `.only` added to such a file passed the commit. Found
+  by a review before this release; we know of no case where it let something through. Names with a space after such letters are covered too.
+- New commit step `sensitive_files`: a whole private file committed by its NAME is stopped, whatever is inside:
+  `.claude/settings.local.json` (Claude Code writes approved commands, sometimes with passwords, there), `CLAUDE.local.md`,
+  `.env` and `.env.*`, private keys (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa` and the other `id_*` names), `.npmrc`,
+  `.pypirc`, `.netrc`, `*.tfvars`; local database files (`*.sqlite`, `*.sqlite3`, `*.db`) only give a note. Templates
+  (`.env.example`, `.env.local.example`, `*.tfvars.example`) and public halves (`*.pub`) pass; a deletion passes. A file
+  already tracked and changed again is stopped with the way out (`git rm --cached`, `.gitignore`); a path kept on purpose
+  goes in `allow_paths`. The step never reads or prints file contents.
+- A GitHub Action, `action.yml` (`uses: YouthRealistic/AgentBrakes@v1`): checks every pull request for secrets, private
+  files committed by name and tests switched off, over the difference between the base and the head. The checks run
+  unchanged: a small repository that shares the objects is built in a temporary folder, with the base as HEAD and the
+  head's tree as the index. The settings file is read from the base commit. Tested without the network by
+  `core/action_selftest.py`, which is also a step of the self-test workflow. It supports the `pull_request` event; with the
+  same base and head (`pull_request_target`) it stops with a message instead of passing, and without a `config` input it
+  reads the project's `insurance.config.json` from the base commit.
+- Fixed after a review, in the three checks: a test file whose name git writes in quotes (non-ASCII letters, a tab) is
+  looked at by `test_shortcuts` again; every file name printed by `secret_scan`, `sensitive_files` and `test_shortcuts`
+  has control characters replaced, and the action marks any output line that would start a workflow command (`::` at the
+  start of a line, `##[` anywhere in it); a setting of the wrong type in `sensitive_files` stops with a message;
+  `.git-credentials`, `.htpasswd`, `*.p8`, `*.jks` are on the list. The action reads the settings from the tip of the base
+  branch, not from the fork point, so a pull request that starts from an old commit is judged by today's settings. A code
+  file named after a key (`id_rsa.test.ts`) passes; `.env.sh` and `.env.js` are stopped like any `.env.*`.
+- Known limit of `AG-NET-TUNNEL`: `ssh -oRemoteForward...` written as one word without `=` is not read.
+- The history scan counts **edits that added a test shortcut**, in a block of its own and under the key
+  `test_shortcuts` in `--json`. For every past `Edit`, `MultiEdit` and `Write` of a code file it looks for the marks
+  the commit gate's `test_shortcuts` step knows (a skipped or focused test, a silenced type checker or linter) and
+  counts an edit when its new text holds more of them than the text it replaced. Writes are a column of their own,
+  because the log does not keep what the file held before. Numbers only by default; `--show-commands N` adds example
+  lines. The block says what it is not: the gate reads a finished commit, the log holds single edits that the agent
+  may have undone, and a change made through the shell is not seen. The patterns are a copy of the gate's
+  (`core/agent-guard/shortcut_patterns.py`), since the guard is shipped without the gate; the guard's self-test
+  fails when the copies differ.
+- The history scan also reads changes of code files made **through the shell**, from the text of past Bash
+  commands (`core/agent-guard/shell_edits.py`), and counts the test shortcuts they added in two lines of their own:
+  a here-document written to a file (`cat > file <<EOF`, `tee`), `sed -i`, and a one-off Python script given as a
+  here-document that replaces or writes a text spelled out in the script. Nothing is run: the script is parsed. On
+  one long real history this is where most changes are: 20 500 shell changes of code files against 6 000 `Edit` and
+  `Write` calls, and the only skipped tests found (2 changes) were made with a Python replace. What is not
+  seen is said in the report: `python3 -c`, node, perl, `echo`, a patch, a script kept in a file.
+- Fixed in the commit gate's `test_shortcuts` step: a suppression that names its rule on the next line or the same
+  line (`// eslint-disable-next-line no-console`, `// eslint-disable-line no-console`) was read as one that names
+  no rule and stopped the commit. It is a note now, as the README always said; a bare `eslint-disable-next-line`
+  still stops. Found by the history scan on a real history, where 28 of the 39 files it had counted as holding a bare suppression named their rule.
+
+- Fewer questions from `AG-SECRET-READ`: a template with a middle part (`.env.development.local.example`, `.env.staging.template`) and `.env.dist`
+  are no longer taken for secret files. `.env.local`, `.env.production` and `.env.test` are still asked about.
+- New module `guard_ops.py` and four new rules, all `ask`, all measured on one long real history (242 800 calls) before they were
+  kept: together they add 2 questions there, both real.
+  - `AG-GH-IRREVERSIBLE`: `gh repo delete`, `gh repo archive`, `gh repo edit --visibility public`, `gh release delete`. `gh pr merge` is
+    routine and has no rule.
+  - `AG-PACKAGE-PUBLISH`: `npm`, `pnpm`, `yarn`, `bun`, `cargo`, `uv`, `poetry` publish, `twine upload` (also through `python -m` and `uvx`), `gem push`.
+    A `--dry-run`, a registry on this machine and the test index of PyPI pass.
+  - `AG-PROC-MASS-KILL`: `pkill` / `killall` / `taskkill /IM` on the bare name of a runtime (node, python, ruby, java, shells, electron, code,
+    cursor, claude, bun, deno). The reason names the better way: find the process that holds the port (`lsof -ti :3000`) and stop that PID,
+    because a kill by name also stops the agent, the editor and other sessions. A specific pattern and `kill <pid>` pass.
+  - `AG-FS-UNSET-VARIABLE`: a recursive delete whose whole path is one variable that nothing in the command sets (`rm -rf $DIR/`,
+    `find $DIR -delete`). A guard (`${DIR:?}`, `${DIR:-x}`), `set -u`, a loop or `read` variable and a variable of the environment pass;
+    an assignment counts only when it stands in front of the delete and outside a comment (quotes are not parsed: an assignment inside a
+    string still counts). On the long real history the stricter reading adds no question: still 0 hits.
+- Three rules, all `ask`, for quiet ways out of the machine, kept only because they were quiet on the long real history (0 hits for each there):
+  `AG-NET-TUNNEL` (ngrok, cloudflared, localtunnel, tailscale funnel, bore, `ssh -R`), `AG-NET-GIST` (`gh gist create`) and
+  `AG-PACKAGE-SOURCE` (another index or registry for pip, uv, npm, pnpm, yarn, bun; a registry written into the settings). Left out on purpose:
+  `curl` uploads (`-F name=@file`, `--data-binary @file`, `-T`: about 35 on that history, nearly all to the project's own services and
+  its image tools, so a rule would be switched off), and `git+https://` and plain `https://` installs (6 on that history, all wanted).
+  Not covered: `python -m pip`, `export PIP_INDEX_URL=...` on a line of its own, `pipx --pip-args`, a scoped `--@scope:registry`, short flags bundled with a value, a source
+  written in a requirements file or a config file. The host of a source is read from the address (an address with a user name in front, such as `http://localhost` plus a user-name sign and another host, is not local);
+  the PyTorch wheel index counts as official.
+- `AG-CLOUD-DESTRUCTIVE` also asks about `docker compose down -v` (and `--volumes`, `docker-compose`), `terraform apply -auto-approve`
+  (also `tofu` and `terragrunt`), `pulumi up --yes` and `pulumi destroy`. `docker compose down` and `terraform apply` without the flag pass.
+- `AG-SELF-AGENT-SETTINGS` also covers the files that hold the MCP servers: `.mcp.json`, `.cursor/mcp.json`, `~/.claude.json` and
+  `~/.cursor/mcp.json`, and also `.vscode/mcp.json`, `.gemini/settings.json`, the Windsurf `mcp_config.json` and the Claude Desktop config
+  (macOS, Linux and Windows places). When `CLAUDE_CONFIG_DIR` is set, `.claude.json`, `settings.json` and `settings.local.json` in that folder
+  count too, also when it is given through a link. Exact known paths only, not every file named `mcp.json`. The same files written with a variable in front
+  (`$CLAUDE_CONFIG_DIR/settings.json`, `${CLAUDE_CONFIG_DIR}/.claude.json`, `$APPDATA/Claude/...`, `%APPDATA%\Claude\...`, `$USERPROFILE/.claude.json`) are asked
+  about too: they passed before, because a path with a variable the guard could not expand was judged by its tail only. The tail is tidied first (`//`, `/./`,
+  `/x/../`; a step above the variable's folder is asked about too). Other spellings of a variable are not covered: the guard is a brake
+  against accidents, not a wall against someone who is looking for a way round. A server is a program the agent starts with its own rights, so adding or changing one is asked about
+  like a change to `.claude/settings.json`: a file tool, a redirection, `tee`, `sed -i`, `cp` and `mv` onto them. Reading them passes.
+
 ## 1.5.0
 
 - The guard is a Python package, `agentbrakes` (`pyproject.toml`): its commands run without a clone, as

@@ -33,6 +33,13 @@ jobs:
           /tmp/try/bin/agentbrakes rules | grep -q AG-GIT-RESET-HARD
           printf 'git reset --hard HEAD~3' > /tmp/sample.txt
           /tmp/try/bin/agentbrakes explain --from-file /tmp/sample.txt | grep -q "decision: deny"
+      - name: The installed package must install the gates into a repository
+        run: |
+          mkdir /tmp/repo && cd /tmp/repo && git init -q .
+          /tmp/try/bin/agentbrakes install --approve --create-agent-settings
+          test -f .agent-brakes/insurance/gates/pre-commit.sh
+          test -f .agent-brakes/agent-guard/agent_guard.py
+          test -f .claude/settings.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: dist

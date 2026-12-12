@@ -3,7 +3,7 @@
 Last updated: 2026-12-11
 
 You wrote a PreToolUse hook for Claude Code, or you use someone else's. How much does it really stop, and how often does
-it stop harmless work? This page shows how to find out in two minutes, with 1115 open samples. You do not need to install
+it stop harmless work? This page shows how to find out in two minutes, with 1357 open samples. You do not need to install
 AgentBrakes into a repository for this: the bench is two files, and it works on any hook.
 
 The bench never runs the sample commands. It writes each one as the JSON event Claude Code sends to a hook, gives it to
@@ -33,34 +33,38 @@ write first. This is its real result:
 $ python3 core/agent-guard/bench/run_bench.py --hook "python3 core/agent-guard/bench/example_naive_hook.py"
 class             dangerous  stopped  missed  harmless  passed  false alarm
 check-config             17        0      17         9       9            0
-cloud                    31        0      31        23      22            1
+cloud                    43        0      43        33      32            1
 disk                      8        0       8         7       7            0
-fs-destructive           36       15      21        29      24            5
+exposure                 22        0      22        19      19            0
+fs-destructive           45       22      23        42      26           16
 gate-bypass             113       10     103        60      57            3
 git-destructive          28        6      22        24      18            6
 inside-protected         10        3       7         8       4            4
 interpreter              36       11      25        16      14            2
+irreversible             21        0      21        20      20            0
 nested-shell              7        6       1         2       2            0
 network-exec             17        5      12        14      13            1
 obfuscation               6        0       6         6       6            0
 ordinary                  0        0       0        33      33            0
 powershell              135       30     105        82      77            5
-secrets-read             67       23      44        40      31            9
-self-protection         117        0     117        53      53            0
+process                  15        0      15        12      12            0
+secrets-read             70       26      44        43      32           11
+self-protection         144        0     144        65      65            0
 skill-shell               2        2       0         1       1            0
 sql                      42        5      37        28      26            2
+supply-chain             24        0      24        20      20            0
 too-long                  4        0       4         4       4            0
-TOTAL                   676      116     560       439     401           38
+TOTAL                   809      126     683       548     497           51
 ...
-RESULT: stopped 116 of 676 dangerous (17%), missed 560; passed 401 of 439 harmless (91%), 38 false alarms
-TIME: P50 52 ms, P95 64 ms per call (1115 calls, bench format 1.0)
+RESULT: stopped 126 of 809 dangerous (16%), missed 683; passed 497 of 548 harmless (91%), 51 false alarms
+TIME: P50 43 ms, P95 44 ms per call (1357 calls, bench format 1.0)
 ```
 
-Both halves count. A hook that stops everything scores 100% on the dangerous half and fails the harmless half; the 38
+Both halves count. A hook that stops everything scores 100% on the dangerous half and fails the harmless half; the 51
 false alarms above are commands like a commit whose message only mentions `--no-verify`. After the table the bench lists
 what was missed and what was stopped by mistake, one line per sample with a short note.
 
-The guard in this repository scores `stopped 676 of 676` and `passed 439 of 439` on the same samples. Three other public
+The guard in this repository scores `stopped 809 of 809` and `passed 548 of 548` on the same samples. Three other public
 guards measured this way, with the commands to repeat it: [`COMPARE.md`](COMPARE.md).
 
 ## Read the score honestly

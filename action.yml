@@ -1,0 +1,44 @@
+# Checks every pull request for secrets, private files committed by name, and tests switched off, whoever wrote the
+# code. Composite action: no third-party action inside, no token beyond what actions/checkout gives. Usage:
+#   - uses: actions/checkout@v4
+#     with:
+#       fetch-depth: 0
+#   - uses: YouthRealistic/AgentBrakes@v1
+# The logic is in core/insurance/ci/run_pull_request.py (tested by core/action_selftest.py).
+name: AgentBrakes pull request check
+description: Stops a pull request that adds a secret, a private file committed by its name, or a test switched off the cheap way.
+branding:
+  icon: shield
+  color: gray-dark
+inputs:
+  config:
+    description: Path of an insurance.config.json in your repository, read from the base commit. Optional; without it the defaults apply.
+    required: false
+    default: ""
+  checks:
+    description: Which checks to run, separated by commas - secrets, sensitive-files, test-shortcuts - or all.
+    required: false
+    default: all
+  base:
+    description: Base ref or commit to compare with. Optional; by default the base of the pull request.
+    required: false
+    default: ""
+  head:
+    description: Head ref or commit to check. Optional; by default the commit the workflow runs on (the merge commit of a pull_request event).
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Check the pull request
+      shell: bash
+      env:
+        AGENTBRAKES_CONFIG: ${{ inputs.config }}
+        AGENTBRAKES_CHECKS: ${{ inputs.checks }}
+        AGENTBRAKES_BASE: ${{ inputs.base }}
+        AGENTBRAKES_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        AGENTBRAKES_BASE_REF: ${{ github.base_ref }}
+        AGENTBRAKES_HEAD: ${{ inputs.head }}
+        AGENTBRAKES_HEAD_SHA: ${{ github.sha }}
+        AGENTBRAKES_ACTION_PATH: ${{ github.action_path }}
+      run: bash "$AGENTBRAKES_ACTION_PATH/core/insurance/ci/run_pull_request.sh"

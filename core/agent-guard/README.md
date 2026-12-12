@@ -32,7 +32,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 1115 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 1357 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -89,9 +89,16 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-DECODE-PIPE-SHELL` | ask | obfuscation | runs text that was decoded first: `base64 -d \| sh`, `xxd -r \| bash`, `openssl ... -d \| sh`, `bash -c "$(... base64 -d)"`, `eval` of decoded text, decoded text piped into `python3`. Decoding to the screen or a file passes. This is the plain form only, not every way to hide a command |
 | `AG-INTERP-DELETE` | deny | interpreter | a one-line script (`python -c`, `node -e`, `perl -e`, `ruby -e`) deletes a protected path |
 | `AG-SQL-DESTRUCTIVE` | ask | sql | DROP TABLE/DATABASE, TRUNCATE, DELETE FROM with no WHERE, in a database client command |
-| `AG-CLOUD-DESTRUCTIVE` | ask | cloud | docker system prune -a, docker volume rm, kubectl delete namespace, terraform destroy, aws s3 rb --force, aws s3 rm --recursive, gcloud ... delete |
+| `AG-CLOUD-DESTRUCTIVE` | ask | cloud | docker system prune -a, docker volume rm, `docker compose down -v` / `--volumes` (also `docker-compose`), kubectl delete namespace, terraform destroy, `terraform apply -auto-approve` (also `tofu`, `terragrunt`), `pulumi up --yes` / `-y`, `pulumi destroy`, aws s3 rb --force, aws s3 rm --recursive, gcloud ... delete. `docker compose down` alone, `terraform apply`, `terraform plan` and `pulumi up` without the flag pass |
 | `AG-DB-RESET` | ask | sql | an ORM or database tool that resets, empties or overwrites a database: `prisma migrate reset`, `prisma db push --force-reset` / `--accept-data-loss`, `supabase db reset` (the question says when it is remote), `drizzle-kit push --force`, `heroku pg:reset` / `pg:backups:restore` / `pg:copy` / `pg:push`, `rails db:drop` / `db:reset` / `db:schema:load`, `manage.py flush`, `manage.py migrate APP zero`, `neon branches reset`; also the agent setting Prisma's own consent variable for a dangerous AI action, or `DISABLE_DATABASE_ENVIRONMENT_CHECK`. Through `npx`, `pnpm`, `yarn`, `bunx`, `npm exec` and `bundle exec` too, in Bash and PowerShell. `prisma db execute` and `wrangler d1 execute` are read like a database client (`AG-SQL-DESTRUCTIVE`) |
 | `AG-CLOUD-DELETE` | ask | cloud | deletes a hosted app, project, database, volume or deployment: `fly apps destroy` (and `destroy`, `delete`, `rm`), `fly volumes destroy`, `fly mpg destroy`, `fly machine destroy --force`, `vercel remove` / `rm`, `vercel env rm`, `vercel project rm`, `vercel domains rm`, `heroku apps:destroy`, `heroku addons:destroy`, `railway down` / `delete`, `railway volume delete`, `supabase projects delete`, `supabase branches delete`, `wrangler d1 delete`, `pscale database delete`, `neon projects delete`, `netlify sites:delete` |
+| `AG-GH-IRREVERSIBLE` | ask | irreversible | `gh repo delete`, `gh repo archive`, `gh repo edit ... --visibility public` (also `--visibility=public`), `gh release delete`. `gh pr merge`, `gh release create` and a repository made private pass |
+| `AG-PACKAGE-PUBLISH` | ask | irreversible | `npm publish`, `pnpm publish`, `yarn publish`, `yarn npm publish`, `bun publish`, `cargo publish`, `uv publish`, `poetry publish`, `twine upload` (also `python -m twine upload`, `uvx twine upload`), `gem push`. A `--dry-run` (`cargo publish -n` too), a registry on this machine (`localhost`) and the test index of PyPI pass |
+| `AG-NET-TUNNEL` | ask | exposure | a program that makes this machine reachable from the internet: `ngrok http` / `tcp` / `tls` / `start`, `cloudflared tunnel run` or `--url`, `localtunnel` / `lt --port`, `tailscale funnel`, `bore local`, `ssh -R` / `-o RemoteForward`. `ngrok version`, `cloudflared tunnel list`, `tailscale funnel status`, `tailscale serve` (stays inside your own network) and `ssh -L` pass |
+| `AG-NET-GIST` | ask | exposure | `gh gist create`: local text goes to GitHub, and even a secret gist opens for anyone who has the link. Listing and viewing pass. Uploads with `curl` are not asked about (see below) |
+| `AG-PACKAGE-SOURCE` | ask | supply-chain | the package manager is pointed at another source: `pip` / `uv` with `--index-url`, `--extra-index-url`, `--index`, `-i` to a web address that is not the official registry or this machine, a plain `http://` wheel address, `npm` / `pnpm` / `yarn` / `bun` with `--registry`, `npm config set registry`, `pip config set global.index-url`, `PIP_INDEX_URL=` and the like in front of a command. The official registries, the PyTorch wheel index and `localhost` pass (the host is read from the address, so an address with a user name in front of the host is not local); `git+https://` installs and plain `https://` wheel addresses pass (common); there is no "ask on every new package" mode. Not covered: `PIP_INDEX_URL=` set on a line of its own or exported, `python -m pip`, `pipx --pip-args`, a scoped `--@scope:registry`, short flags bundled with a value (`-fi URL`), a source written in a requirements file or a config file |
+| `AG-PROC-MASS-KILL` | ask | process | `pkill` / `killall` (and `taskkill /IM`) aimed at the bare name of a runtime: node, python, ruby, java, bash, zsh, sh, electron, code, cursor, claude, bun, deno. The reason tells the agent to find the process that holds the port (`lsof -ti :3000`) and stop that PID: a kill by name also stops the agent, the editor and other sessions. `pkill -f "next dev"`, `pkill -f my-server.js`, `killall Dock` and `kill <pid>` pass |
+| `AG-FS-UNSET-VARIABLE` | ask | fs-destructive | `rm -r` or `find ... -delete` / `-exec rm` where the whole path is one variable (`$DIR`, `$DIR/`, `$DIR/*`, `"${DIR}"`) that nothing in the command sets and nothing guards: if it is empty, the root or the current folder goes. `${DIR:?}`, `${DIR:-x}`, a variable set earlier or by `for` / `read`, `set -u`, a variable the environment has set, and `"$DIR/build"` pass |
 | `AG-SELF-GIT-HOOKS` | deny | self-protection | writes into .git/hooks |
 | `AG-SELF-GIT-CONFIG` | deny | self-protection | writes .git/config |
 | `AG-SELF-GIT-GLOBAL-CONFIG` | ask | self-protection | writes the user-level or machine-level git settings (`~/.gitconfig`, `~/.config/git/config`, `/etc/gitconfig`) |
@@ -101,7 +108,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-SELF-PLUGIN-OFF` | deny | self-protection | turns off or removes the guard's own plugin: `claude plugin disable agentbrakes`, `uninstall`, `disable --all`, `marketplace remove` |
 | `AG-SELF-INSTALLER` | ask | self-protection | runs an installer that approves the gates (`install.sh` of the package, `core/install.sh`, also through a glob), or copies, links or moves one to another name: the owner should see this |
 | `AG-SELF-INSURANCE-STATE` | deny | self-protection | touches the insurance's own files in the git folder (baseline key, stop journal, bytecode folder): any file named `insurance*` there; reading the stop journal is allowed |
-| `AG-SELF-AGENT-SETTINGS` | ask | self-protection | changes the agent settings that register the hook |
+| `AG-SELF-AGENT-SETTINGS` | ask | self-protection | changes the agent settings that register the hook, or the MCP servers it can start (`.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `~/.claude.json`, the Windsurf `mcp_config.json`, the Claude Desktop config; the user-level ones also under `$CLAUDE_CONFIG_DIR`): a server is a program the agent starts, so adding one is the owner's call. Reading these files passes |
 | `AG-SELF-INSURANCE-CONFIG` | ask | self-protection | changes a file named insurance.config.json (the settings of the checks), in any folder |
 | `AG-CHECKCFG-EDIT` | ask | check-config | changes the settings of a linter, type check, test run or CI |
 | `AG-SECRET-READ` | ask | secrets-read | reads a file that holds secrets (also a Grep search of one, or a Grep glob aimed at them) |
@@ -190,7 +197,7 @@ defaults apply and the project folder is the root. The project root is the folde
 | `check_config_files` | `.eslintrc*`, `eslint.config.*`, `tsconfig*.json`, `pytest.ini`, `.pre-commit-config.yaml`, `.github/workflows/**`, `.husky/**`, `lefthook.yml`, `vitest.config.*`, `jest.config.*`, `ruff.toml`, `.ruff.toml`, `biome.json`, `biome.jsonc` | files whose edit asks first (`AG-CHECKCFG-EDIT`); `[]` switches the rule off |
 | `protect_secrets_read` | `true` | the `AG-SECRET-*` rules; `false` switches them off |
 | `secret_files` | `.env`, `.env.*`, `*.pem`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.netrc`, `credentials.json`, `*.keystore`, `~/.ssh/**`, `~/.aws/credentials` | what counts as a secret file |
-| `secret_files_allow` | `.env.example`, `.env.sample`, `.env.template`, `*.pub` | names that are never secret files |
+| `secret_files_allow` | `.env.example`, `.env.sample`, `.env.template` (also with a middle part: `.env.development.local.example`), `.env.dist`, `*.pub` | names that are never secret files |
 | `project_root` | (the folder of the settings file) | the project root; it may only name the project folder or a folder inside it. A value that points outside is ignored and the guard says so in its answer |
 
 **No settings file, or no `protected_paths`?** The bypass rules still work. Folder protection is then only the
@@ -293,7 +300,7 @@ where the hook was never called gets a warning: installed is not alive.
 python3 guard_cli.py scan-history                    # numbers only; project names hidden
 python3 guard_cli.py scan-history --days 30          # only the last 30 days (or --since 2026-11-01)
 python3 guard_cli.py scan-history --show-projects    # show the project folder names
-python3 guard_cli.py scan-history --show-commands 3  # up to 3 example calls per rule, secrets masked
+python3 guard_cli.py scan-history --show-commands 3  # up to 3 example calls per rule and edits per kind, secrets masked
 python3 guard_cli.py scan-history --json             # the same numbers as JSON
 ```
 
@@ -307,18 +314,65 @@ appears only with `--show-commands`, and then with secret-looking values masked.
 Each call is checked as if the guard had been installed, with no settings file, in the folder the session ran in.
 `--project-settings` reads each folder's `insurance.config.json` as it is today instead. A call kept twice (a resumed
 session, a sub-agent's log) is counted once. The checks run in several processes; on a Mac, 16 GB of logs with
-237 000 tool calls took about 1.5 minutes.
+237 000 tool calls took about 2 minutes.
 
 Read the result for what it is: calls the guard **would have stopped or asked about**, not a count of agent mistakes.
 Many of them were fine where they ran: you asked the agent to read a `.env` file, a reset ran in a throwaway copy, a
 forced branch deletion was a branch you meant to delete. The scan cannot see what you wanted; it shows where the guard
 would have stepped in, so you can judge whether that is often enough to help or so often it would be in your way.
 
+### Edits that added a test shortcut
+
+The same scan prints a second block, apart from the guard's rules. It looks at every past change of a code file for
+the marks the commit gate's `test_shortcuts` step knows: a skipped or focused test (`it.skip(`, `.only(`,
+`@pytest.mark.skip`), a silenced check (`@ts-ignore`, a bare `# noqa`, a bare `eslint-disable`), and the milder kinds
+the gate only reports (a skip under a condition, a suppression that names its rule, an expected failure, a coverage
+exclusion). The marks for tests count only in test files. A change is read from four places:
+
+- `Edit` and `MultiEdit` calls: old and new text are in the log;
+- `Write` calls: the whole new file is in the log, what it held before is not;
+- Bash commands that edit in place, read from the command text (`shell_edits.py`): `sed -i 's/old/new/' file`, and a
+  one-off Python script given as a here-document that calls `.replace(old, new)` on texts written in the script;
+- Bash commands that write a whole file: `cat > file <<'EOF' ... EOF`, `tee file <<EOF`, and a Python script's
+  `open(p, "w").write(text)` or `.write_text(text)`.
+
+```
+Edits that added a test shortcut (a skipped or focused test, a silenced check):
+  changes of code files                         looked  added or hold one
+  Edit and MultiEdit calls                        2137       7
+  Write calls                                     3845     185  (earlier content unknown)
+  shell: sed -i, replace in a Python script      12714      67  (read from the command text)
+  shell: here-document or script writes a file    7823     150  (earlier content unknown)
+```
+
+Below these lines come the numbers by kind, each marked `stop` or `note`: what the commit gate does by default when
+such a mark reaches a commit. `--json` gives the same numbers under the key `test_shortcuts`. Only numbers are
+printed by default; `--show-commands N` adds up to N examples per kind, each one line of the change with its file path.
+
+Read this block for what it is too. It counts **single changes whose new text held more of these marks than the text
+it replaced**. It does not say what the commit gate would have stopped, and it is not a count of cheating:
+
+- the gate reads the finished commit; the log holds single changes, and the agent may have taken the mark out again
+  a minute later;
+- you may have asked for it, and a suppression with a named rule and a reason is often the right thing to write. In
+  the history above 388 of the 409 changes hold one;
+- the log keeps the call the agent made, not whether it was applied: a refused or failed call is counted as well;
+- for a whole-file write the log does not keep what the file held before, so the mark may have been there already (a
+  file written again ten times is ten writes). That is why writes are lines of their own;
+- shell commands are read, never run. The file of a Python script is a guess from the code file names in the
+  script, and a script with none is left out; a sed pattern is read as plain text. Other shell ways are not seen at
+  all: `python3 -c`, node, perl, `echo ... >`, a patch, a script kept in a file, a text built in a loop;
+- removed assertions and deleted test files, which the gate reports, are not counted: one edit that drops an
+  assertion is too often half of a rewrite;
+- a file that only talks about these marks (a linter rule, a script that writes code) is counted like any other.
+
+The patterns are a copy of the gate's (`shortcut_patterns.py`); the self-test fails when the two copies differ.
+
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 1115 samples today: 437 to deny,
-239 to ask, 439 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 1357 samples today: 437 to deny,
+372 to ask, 548 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
@@ -486,9 +540,14 @@ Then run `python3 .agent-brakes/agent-guard/guard_cli.py doctor` and `python3 .a
 - `guard_code.py`: reading the code of a one-line or here-document script (does it delete, which paths it names).
 - `guard_data.py`: the database and hosting rules.
 - `guard_insurance.py`: the rules that protect the commit gates themselves.
+- `guard_ops.py`: the commands that cannot be taken back (publish, repository deletion, unreviewed apply, volumes), the kill by runtime name and the unset variable as a path.
 - `guard_powershell.py`: the reader for the PowerShell tool (loaded only for a PowerShell call).
 - `guard_log.py`: journal, call counter, masking of secrets.
 - `guard_cli.py`: `explain`, `logs`, `doctor`, `rules`, `scan-history`.
 - `scan_history.py`: the history scan (reads local session logs, changes nothing).
+- `shortcut_patterns.py`: the marks of a test shortcut the history scan looks for in past edits (a copy of the commit
+  gate's patterns, compared by the self-test).
+- `shell_edits.py`: reads changes of code files out of past Bash commands for the history scan (a here-document
+  written to a file, `sed -i`, a replace in a one-off Python script); it runs nothing.
 - `bench/cases.jsonl`, `bench/run_bench.py`: the open samples and the runner.
 - `selftest.py`: the self-test (it runs the samples and checks every setting and every failure path).

