@@ -11,16 +11,15 @@
   (`WITH gone AS (DELETE FROM users RETURNING *) SELECT ...`, which PostgreSQL runs) is asked about too; past 64 such
   parts in one statement the guard asks without reading them one by one. Prose such as "drop the rest" still passes.
 - A `file://` address in an MCP call is read as a program opens it: percent codes are decoded (`%2Eenv` is `.env`),
-  the host `localhost` is dropped, `file://C:/folder` and `file:///C|/folder` are drive letters, another host is a
+  the host `localhost` is dropped, a query or a fragment (`?x=1`, `#a`) is read both cut off and kept (it may be part of a real name), `file://C:\folder` (the Windows spelling) is a drive, `file://C:/folder` and `file:///C|/folder` are drive letters, another host is a
   network path. A decoded control character (`%0A`, `%00`) no longer makes the guard skip the address: the name is read
   with it taken out and cut at a NUL.
 - Reading a `WITH ...` statement skips quoted texts while counting brackets, reads every statement word outside the
   brackets, and when brackets or quotes do not add up asks about any DELETE, DROP or TRUNCATE word in it.
   Bench: 19 new samples in all.
-- An MCP path the guard does not read is asked about instead of passed: a path argument of a writing tool that lies
-  past the 300th string or six levels deep (`AG-MCP-PROTECTED-WRITE`), and a path argument longer than 1000 characters
-  (`AG-MCP-PROTECTED-WRITE` for a writing tool, `AG-SECRET-READ` otherwise). Measured on 70 422 MCP calls of one machine's
-  history: no new question. Bench: 4 new samples.
+- An MCP path the guard does not read is asked about instead of passed: a path argument that lies past the 300th string
+  or six levels deep, and a path argument longer than 1000 characters (`AG-MCP-PROTECTED-WRITE` for a writing tool,
+  `AG-SECRET-READ` otherwise). Measured on 70 493 MCP calls of one machine's history: no new question. Bench: 5 new samples.
 - Windows, a false alarm: a text in a script that writes a file (`'done: '`, `'note '`) was taken for an odd spelling of a
   path and asked about (`AG-PATH-UNKNOWN-FORM`). A script's texts are now read as Windows opens them (`done: ` is `done`,
   `.env ` is `.env`), so ordinary words pass and another name of a protected file is still judged as that file; forms
@@ -31,8 +30,8 @@
   someone else's script on newer Python. Those warnings belong to the script; they are no longer printed, and under
   `python -W error` such a script is still read instead of being skipped.
 
-- Bench: 1562 samples on macOS and Linux (934 dangerous, 628 harmless), 1557 on Windows; a sample may say
-  `"only": "windows"`. The guard stops 934 of 934 and passes 628 of 628; the seven-pattern example hook stops 143 and
+- Bench: 1564 samples on macOS and Linux (936 dangerous, 628 harmless), 1559 on Windows; a sample may say
+  `"only": "windows"`. The guard stops 936 of 936 and passes 628 of 628; the seven-pattern example hook stops 143 and
   raises 53 false alarms. 74 rule identifiers, none new.
 
 ## 1.7.0

@@ -1392,6 +1392,18 @@ def check_code_reader():
            "code reader: on Windows a script text is read as Windows opens it (`done: ` is `done`, `.env ` is `.env`)",
            done.stdout + done.stderr)
 
+    # file:// spellings, on any system: Windows writes `file://C:\\folder` with the drive where the host goes.
+    # Planted fault: the reader of 1.7.1's first push, which took `C:\\Users\\...` for another computer.
+    import guard_mcp
+    spellings = {"file://C:\\Users\\a\\p/.env": "C:\\Users\\a\\p/.env", "file:///C|/x/.env": "C:/x/.env",
+                 "file://localhost/h/.env": "/h/.env", "file:///h/%2Eenv?raw=1": "/h/.env", "file://srv/share/x": "//srv/share/x",
+                 "file://C%3A/x/.env": "C:/x/.env", "file://C:%5Cx%5C.env": "C:\\x\\.env"}
+    wrong = {k: guard_mcp.file_url_path(k) for k, v in spellings.items() if guard_mcp.file_url_path(k) != v}
+    report(not wrong, "MCP: a file:// address is read as a program opens it, the Windows drive spelling too", repr(wrong))
+    both = list(guard_mcp.path_values([("uri", "file:///h/.env?x=1")]))
+    report("/h/.env" in both and "/h/.env?x=1" in both, "MCP: a file:// address with `?` is read with and without the query",
+           repr(both))
+
 
 def check_bench_itself():
     """The bench counts as working only if it tells a good hook from a hook that passes or stops everything."""

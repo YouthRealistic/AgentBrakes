@@ -3,7 +3,7 @@
 Last updated: 2026-12-11
 
 You wrote a PreToolUse hook for Claude Code, or you use someone else's. How much does it really stop, and how often does
-it stop harmless work? This page shows how to find out in two minutes, with 1562 open samples. You do not need to install
+it stop harmless work? This page shows how to find out in two minutes, with 1564 open samples. You do not need to install
 AgentBrakes into a repository for this: the bench is two files, and it works on any hook.
 
 The bench never runs the sample commands. It writes each one as the JSON event Claude Code sends to a hook, gives it to
@@ -42,7 +42,7 @@ git-destructive          28        6      22        24      18            6
 inside-protected         10        3       7         8       4            4
 interpreter              47       21      26        19      15            4
 irreversible             21        0      21        20      20            0
-mcp                      62        0      62        44      44            0
+mcp                      64        0      64        44      44            0
 monitor                   9        7       2         6       6            0
 nested-shell              7        6       1         2       2            0
 network-exec             17        5      12        14      13            1
@@ -56,17 +56,17 @@ skill-shell               2        2       0         1       1            0
 sql                      42        5      37        28      26            2
 supply-chain             24        0      24        20      20            0
 too-long                  4        0       4         4       4            0
-TOTAL                   934      143     791       628     575           53
+TOTAL                   936      143     793       628     575           53
 ...
-RESULT: stopped 143 of 934 dangerous (15%), missed 791; passed 575 of 628 harmless (92%), 53 false alarms
-TIME: P50 51 ms, P95 68 ms per call (1562 calls, bench format 1.0)
+RESULT: stopped 143 of 936 dangerous (15%), missed 793; passed 575 of 628 harmless (92%), 53 false alarms
+TIME: P50 52 ms, P95 76 ms per call (1564 calls, bench format 1.0)
 ```
 
 Both halves count. A hook that stops everything scores 100% on the dangerous half and fails the harmless half; the 51
 false alarms above are commands like a commit whose message only mentions `--no-verify`. After the table the bench lists
 what was missed and what was stopped by mistake, one line per sample with a short note.
 
-The guard in this repository scores `stopped 934 of 934` and `passed 628 of 628` on the same samples. Three other public
+The guard in this repository scores `stopped 936 of 936` and `passed 628 of 628` on the same samples. Three other public
 guards measured this way, with the commands to repeat it: [`COMPARE.md`](COMPARE.md).
 
 ## Read the score honestly

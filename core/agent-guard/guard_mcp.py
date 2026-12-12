@@ -10,8 +10,8 @@
     path (`AG-MCP-PROTECTED-WRITE`).
 
 SQL is looked for in every string of the call, however deep, in one pass; past two million characters the rest is only
-searched for the SQL words. Paths are taken from the first 300 strings, six levels deep. A path argument past that (for a tool that writes) or
-longer than 1000 characters is not read, and the call is asked about. Standard library only.
+searched for the SQL words. Paths are taken from the first 300 strings, six levels deep. A path argument past that or longer than 1000
+characters is not read, and the call is asked about. Standard library only.
 """
 import re
 
@@ -248,17 +248,19 @@ def irreversible_word(words):
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
-def file_url_path(text):
+def file_url_path(text, cut_query=True):
     """The path of a `file://` address, as the program that opens it reads it: percent codes decoded (`%2Eenv` is
-    `.env`), the host `localhost` dropped, another host kept as a network path (`//host/share/...`), and the drive
-    letter of `file:///C:/folder` read as `C:/folder`."""
+    `.env`), a query or a fragment cut off (with `cut_query`), the host `localhost` dropped, another host kept as a
+    network path (`//host/share/...`), and a drive letter read as a drive: `file:///C:/folder`, `file:///C|/folder`,
+    and `file://C:/folder` or `file://C:\\folder` with the drive where the host goes."""
     from urllib.parse import unquote
-    rest = text[7:]
+    rest = re.split(r"[?#]", text[7:], 1)[0] if cut_query else text[7:]
+    decoded = unquote(rest)
+    if re.match(r"[A-Za-z](?::|\|)(?:[\\/]|$)", decoded):
+        return decoded[0] + ":" + decoded[2:]  # file://C:/x, file://C:\\x, file://C%3A/x
     host, slash, path = rest.partition("/")
     path = unquote(slash + path)
     host = unquote(host)
-    if re.match(r"[A-Za-z][:|]$", host):
-        return host[0] + ":" + path  # file://C:/folder, a common spelling with the drive where the host goes
     if host and host.lower() != "localhost":
         return "//" + host + path
     if re.match(r"/[A-Za-z]:[\\/]", path) or re.match(r"/[A-Za-z]\|[\\/]", path):
@@ -293,6 +295,11 @@ def path_values(strings):
     for key, text in strings:
         if is_path_key(key):
             if text.lower().startswith("file://"):
+                if "?" in text or "#" in text:
+                    # `?` and `#` may also be part of a real file name: the address is read both ways
+                    whole = file_url_path(text, cut_query=False)
+                    if whole and len(whole) <= MAX_PATH and not CONTROL.search(whole):
+                        yield whole
                 text = file_url_path(text)
                 if CONTROL.search(text):
                     # decoded control characters (`%0A`, `%00`): read the name with them taken out and cut at a NUL,
@@ -321,8 +328,8 @@ def check_mcp(g, tool, tool_input):
     if too_long:
         g.add("AG-MCP-PROTECTED-WRITE" if writes else "AG-SECRET-READ",
               "%s: the path in \"%s\" is longer than %d characters and was not read" % (tool[:40], too_long[0][:40], MAX_PATH))
-    elif writes and cut and path_keys_count(tool_input) > sum(1 for key, _ in strings if is_path_key(key)):
-        g.add("AG-MCP-PROTECTED-WRITE", "%s: a path argument lies past %d texts or %d levels and was not read"
+    elif cut and path_keys_count(tool_input) > sum(1 for key, _ in strings if is_path_key(key)):
+        g.add("AG-MCP-PROTECTED-WRITE" if writes else "AG-SECRET-READ", "%s: a path argument lies past %d texts or %d levels and was not read"
               % (tool[:40], MAX_STRINGS, MAX_DEPTH))
     for text in path_values(strings):
         path = g.resolve(text, g.cwd) if re.match(r"[~/\\.\w$%-]", text) else None
