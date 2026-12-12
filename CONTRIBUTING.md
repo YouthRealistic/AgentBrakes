@@ -19,7 +19,8 @@ Found a command the guard lets through that it should stop, or one it stops that
 - Run `python3 core/agent-guard/bench/run_bench.py --hook "python3 core/agent-guard/agent_guard.py"` and paste the
   last lines into the pull request. A failing sample is fine: that is the point.
 
-A sample stays in the file even when the guard gets it wrong. We fix the guard, or we write down why we disagree
+The sample id carries your handle, and the fix names you in the changelog and in the "Break the guard" table of the
+README (say if you would rather stay anonymous). A sample stays in the file even when the guard gets it wrong. We fix the guard, or we write down why we disagree
 (`docs/BENCH.md` keeps such cases), but we do not delete your sample to make the score look better.
 
 ## Scope

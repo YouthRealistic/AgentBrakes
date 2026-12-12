@@ -659,6 +659,10 @@ def check_segment(g, seg, base):
         check_interpreter(g, name, args, base)
         check_cloud(g, name, args)
         guard_data.check_segment(g, seg, name, args)
+    windows_shell = re.sub(r"\.exe$", "", name.lower())
+    if windows_shell in ("cmd", "powershell", "pwsh"):
+        import guard_powershell  # only a hand-off to cmd or PowerShell pays for loading it
+        guard_powershell.check_from_shell(g, windows_shell, args, base)
     if name in SQL_CLIENTS:
         g.sql_client = True
     if name in SHELLS + ("eval", "source", "."):

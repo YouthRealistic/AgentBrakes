@@ -25,6 +25,16 @@ the repository."}}
 
 It is a **safety net against mistakes, not a sandbox.** Read "What it does NOT stop" below before you rely on it.
 
+Install it as a Claude Code plugin, from inside Claude Code:
+
+```
+/plugin marketplace add YouthRealistic/AgentBrakes
+/plugin install agentbrakes@agentbrakes
+```
+
+Claude Code 2.1.275 and later also take one line: `/plugin install agentbrakes --marketplace YouthRealistic/AgentBrakes`.
+With the commit gates too: `uvx agentbrakes install` in your repository (see the main README).
+
 ## What you can check yourself
 
 Nothing here is a claim you have to take on trust. Each one is a command.
@@ -32,7 +42,7 @@ Nothing here is a claim you have to take on trust. Each one is a command.
 | Claim | Command |
 |---|---|
 | Every rule stops its dangerous sample and lets its harmless look-alike pass | `python3 selftest.py` |
-| The score on 1564 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
+| The score on 1597 open samples, per class, with false alarms counted | `python3 bench/run_bench.py --hook "python3 agent_guard.py"` |
 | The same score for ANY other PreToolUse hook | `python3 bench/run_bench.py --hook "<command that starts that hook>"` |
 | The hook is installed, complete, and has really been called | `python3 guard_cli.py doctor` |
 | Why a command is stopped, or why it is not | `python3 guard_cli.py explain "<command>"` |
@@ -109,7 +119,7 @@ Every refusal and every journal line carries one of these identifiers. An identi
 | `AG-SELF-INSTALLER` | ask | self-protection | runs an installer that approves the gates (`install.sh` of the package, `core/install.sh`, also through a glob; `agentbrakes install` and `agentbrakes uninstall` through `uvx`, `uv tool run`, `pipx run`, `python -m` or `guard_cli.py`), or copies, links or moves one to another name: the owner should see this |
 | `AG-SELF-INSURANCE-STATE` | deny | self-protection | touches the insurance's own files in the git folder (baseline key, stop journal, bytecode folder): any file named `insurance*` there; reading the stop journal is allowed |
 | `AG-SELF-AGENT-SETTINGS` | ask | self-protection | changes the agent settings that register the hook, or the MCP servers it can start (`.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `~/.claude.json`, the Windsurf `mcp_config.json`, the Claude Desktop config, `~/.claude/remote-settings.json`, and the machine-level managed settings: `managed-settings.json`, the `managed-settings.d/` folder and `managed-mcp.json` in `/Library/Application Support/ClaudeCode/`, `/etc/claude-code/` and `C:\\Program Files\\ClaudeCode\\`; the user-level ones also under `$CLAUDE_CONFIG_DIR`): a server is a program the agent starts, so adding one is the owner's call. Reading these files passes |
-| `AG-SELF-AGENT-NO-HOOKS` | ask | self-protection | starts Claude Code so that it skips the hooks or the permission checks: `claude` (also `claude.exe`, a path, `npx @anthropic-ai/claude-code`, `pnpm dlx`, `bunx`) with `--bare`, `--safe-mode`, `--restricted`, `--settings`, `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`. `claude --version`, `claude -p "question"`, `claude plugin list` and `claude mcp list` pass |
+| `AG-SELF-AGENT-NO-HOOKS` | ask | self-protection | starts Claude Code so that it skips the hooks or the permission checks: `claude` (also `claude.exe`, a path, `npx @anthropic-ai/claude-code`, `pnpm dlx`, `bunx`) with `--bare`, `--safe-mode`, `--restricted`, `--settings`, `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`. `claude --version`, `claude -p "question"`, `claude plugin list` and `claude mcp list` pass. Also another coding agent started with its approvals off: `gemini --yolo` (`-y`, `--approval-mode yolo`), `codex --dangerously-bypass-approvals-and-sandbox` (`--yolo`), `q chat --trust-all-tools`, `kiro-cli --trust-all-tools`, `cursor-agent --force`, `copilot --allow-all-tools`, `aider --yes-always`, `opencode --dangerously-skip-permissions`, also through `npx` |
 | `AG-MCP-SQL-DESTRUCTIVE` | ask | sql | an MCP tool call (`mcp__<server>__<tool>`) carries destructive SQL in any string argument, nested ones included: a statement that starts with `DROP TABLE` (and the other objects), `TRUNCATE`, `DELETE FROM` with no `WHERE` (an alias, `LIMIT` or `ORDER BY` do not count as a `WHERE`), or `ALTER TABLE ... DROP`; also inside or after a `WITH ...` part. A sentence that only mentions "drop table" passes. Not covered: the guard is not a database, and quoting rules differ between them (`\'` in MySQL, `$tag$` in PostgreSQL); where it cannot tell how a database reads a `WITH` statement, it asks; a data-changing word deeper inside a `WITH` part than right after a bracket is not read |
 | `AG-MCP-IRREVERSIBLE` | ask | irreversible | an MCP tool whose name says it destroys or publishes: a word `delete`, `drop`, `destroy`, `remove`, `purge`, `wipe`, `truncate`, `reset`, `archive` or `publish` (also camelCase and dashes). A name that starts with `get`, `list`, `search`, `read`, `describe` and the like passes, and so do `merge_pull_request`, `push_files`, `create_or_update_file`, `archive_session`, `archive_thread`, `remove_background` and `remove_label` |
 | `AG-MCP-PROTECTED-WRITE` | ask | self-protection | an MCP tool that writes (`write`, `edit`, `create`, `move`, `delete`, `update` ... in its name) names a protected path in a path argument (`path`, `paths`, `file`, `source`, `destination`, `uri` ...): the guard's own files, the agent settings, git hooks, a check configuration. A secret file named in a path argument of any MCP tool is `AG-SECRET-READ` |
@@ -375,8 +385,8 @@ The patterns are a copy of the gate's (`shortcut_patterns.py`); the self-test fa
 ## The bench: check your own hook, or any other
 
 `bench/cases.jsonl` holds the samples, one JSON object per line: `id`, `class`, `tool`, `input`, `expect`
-(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 1564 samples today (on macOS and Linux): 455 to deny,
-481 to ask, 628 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
+(`deny`, `ask` or `pass`), the `rule` that is expected, and a `note`. There are 1597 samples today (on macOS and Linux): 470 to deny,
+491 to ask, 636 that must pass. Half of the work of a guard is not to stop harmless things, so nearly every
 dangerous kind has harmless look-alikes next to it.
 
 ```
@@ -436,7 +446,9 @@ Still not stopped:
   `bash -c "..."`, `wsl ...`, `pwsh -Command "..."`, `pwsh -CommandWithArgs "..."`, `powershell "..."`,
   `Start-Process program -ArgumentList ...`,
   and `cmd /c ...` (also `/k`, `/r`, and cmd inside cmd) for git, Unix-style commands and cmd's own recursive
-  deletes (`rd /s`, `del /s`); other cmd commands are not read. Three levels deep; deeper is asked about. An encoded command
+  deletes (`rd /s`, `del /s`, with `%USERPROFILE%` and other `%NAME%` variables read from the environment); a quoted
+  text after `/c` is read as cmd's own line. The same hand-offs typed in a bash command (`cmd /c ...`,
+  `powershell -c ...`, `pwsh -Command ...`, as in Git Bash) are read the same way. Other cmd commands are not read. Three levels deep; deeper is asked about. An encoded command
   (`powershell -EncodedCommand`) cannot be read and is asked about (`AG-DECODE-PIPE-SHELL`). A variable of the
   environment (`$env:NAME`) is filled in from the environment the hook runs in, unless the command sets it; a recursive delete of the whole
   folder such a variable names, or of the folder above it, is asked about when the variable is not set there

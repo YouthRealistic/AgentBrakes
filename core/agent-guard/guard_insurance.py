@@ -389,9 +389,79 @@ def check_agent_no_hooks(g, seg):
                 return
 
 
+# Other coding agents started with every action approved in advance: no person sees what they run. Each entry is the
+# program (or its npm package) and its flags that switch the approvals off; `--flag=value` forms are given with the value.
+OTHER_AGENTS = {
+    "gemini": ("--yolo", "-y", "--approval-mode=yolo"),
+    "@google/gemini-cli": ("--yolo", "-y", "--approval-mode=yolo"),
+    "codex": ("--dangerously-bypass-approvals-and-sandbox", "--yolo"),
+    "@openai/codex": ("--dangerously-bypass-approvals-and-sandbox", "--yolo"),
+    "q": ("--trust-all-tools",),
+    "kiro-cli": ("--trust-all-tools",),
+    "cursor-agent": ("--force", "-f"),
+    "copilot": ("--allow-all-tools", "--yolo"),
+    "@github/copilot": ("--allow-all-tools", "--yolo"),
+    "aider": ("--yes-always",),
+    "opencode": ("--dangerously-skip-permissions",),
+}
+
+
+def other_agent_arguments(core):
+    """(program, arguments) when the command starts one of OTHER_AGENTS, directly or through a runner (`npx`)."""
+    def name_of(token):
+        last = re.sub(r"\.(exe|cmd|bat|ps1)$", "", token.replace("\\", "/").lower())
+        if last.startswith("@"):  # an npm package, maybe with a version: `@google/gemini-cli@0.9`
+            last = re.sub(r"(?<=.)@[\w.^~-]+$", "", last)
+        else:  # a program, maybe by its path
+            last = re.sub(r"@[\w.^~-]+$", "", last.rsplit("/", 1)[-1])
+        return last if last in OTHER_AGENTS else None
+    if not core:
+        return None
+    first = name_of(core[0])
+    if first:
+        return first, core[1:]
+    if core[0].replace("\\", "/").rsplit("/", 1)[-1].lower() in RUNNERS:
+        for i, token in enumerate(core[1:], 1):
+            if token.startswith("-"):
+                continue
+            found = name_of(token)
+            if found and found != "q":  # `npx q` is some other package
+                return found, core[i + 1:]
+    return None
+
+
+def check_other_agent(g, seg):
+    """`gemini --yolo`, `codex --dangerously-bypass-approvals-and-sandbox`, `q chat --trust-all-tools`: another agent
+    started by this one, with its own approvals off. The 2025 Nx package attack ran exactly such commands."""
+    found = other_agent_arguments(strip_wrappers(seg))
+    if not found:
+        return
+    program, args = found
+    flags = OTHER_AGENTS[program]
+    letters = {f[1] for f in flags if re.fullmatch(r"-[a-z]", f)}
+    for i, token in enumerate(args):
+        if token == "--":
+            return
+        low = token.lower()
+        flag, eq, value = low.partition("=")
+        if not eq and i + 1 < len(args):
+            value = args[i + 1].lower()
+        hit = None
+        if flag in flags and not (eq and value in ("false", "0", "no", "off")):
+            hit = token  # `--yolo`, `--yolo=true`, `--YOLO`
+        elif flag + "=" + value in flags:
+            hit = flag + " " + value  # `--approval-mode yolo`, `--approval-mode=yolo`
+        elif re.fullmatch(r"-[a-z]{2,}", low) and letters & set(low[1:]):
+            hit = token  # short options run together: `-yp`
+        if hit:
+            g.add("AG-SELF-AGENT-NO-HOOKS", "%s %s" % (program, hit))
+            return
+
+
 def check_segment(g, seg, base):
     check_plugin_off(g, seg)
     check_agent_no_hooks(g, seg)
+    check_other_agent(g, seg)
     check_key_remnant(g, seg)
     note_link(g, seg, base)
     check_scan_baseline_write(g, seg, base)

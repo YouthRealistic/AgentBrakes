@@ -210,11 +210,11 @@ The first two plant faults on purpose (a fake key, a bad message, a forbidden co
 (exit code 0) or lists the crosses (exit code 1). Each takes a minute or two. The bench ends with:
 
 ```
-RESULT: stopped 936 of 936 dangerous (100%), missed 0; passed 628 of 628 harmless (100%), 0 false alarms
-TIME: P50 62 ms, P95 86 ms per call (1564 calls, bench format 1.0)
+RESULT: stopped 961 of 961 dangerous (100%), missed 0; passed 636 of 636 harmless (100%), 0 false alarms
+TIME: P50 54 ms, P95 57 ms per call (1597 calls, bench format 1.0)
 ```
 
-The time is from a Mac, over all 1564 samples, and includes starting bash and Python for every call, as Claude Code
+The time is from a Mac, over all 1597 samples, and includes starting bash and Python for every call, as Claude Code
 does; yours will differ. The time in the table above is from a Linux VM on the shared samples only.
 
 We wrote the samples, so run the bench on your own hook too: see the next section.
@@ -237,17 +237,68 @@ context. Options and how to read the result: [`core/agent-guard/README.md`](core
 
 ## Measure any other hook
 
-The bench is not tied to this guard. It feeds the same 1564 samples to any PreToolUse hook and counts what was stopped,
+The bench is not tied to this guard. It feeds the same 1597 samples to any PreToolUse hook and counts what was stopped,
 what was missed and what was stopped by mistake. From this repository's folder:
 
 ```
 python3 core/agent-guard/bench/run_bench.py --hook "<the command that starts your hook>"
 ```
 
-A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 143 of the 936 dangerous
+A seven-pattern hook of the kind people write first (it comes with the bench as an example) stops 151 of the 961 dangerous
 samples and raises 53 false alarms. How to read the score:
 [`docs/BENCH.md`](docs/BENCH.md). Three other public guards on the same samples, including where they beat ours:
 [`docs/COMPARE.md`](docs/COMPARE.md).
+
+## Would it have stopped the real incidents?
+
+We took fourteen public cases in which an agent deleted a home folder, reset a production database, force-pushed over a
+team's work or ran with its checks off, and put each published command into the bench. The guard stops or asks about
+all twelve that could be put into a sample; three of them got through 1.7.1 and were fixed the same night. The table, the sources
+and how to read the score: [`docs/INCIDENTS.md`](docs/INCIDENTS.md).
+
+## Break the guard
+
+We would rather hear about a hole from you than from your agent. Find a command the guard lets through that a careless
+agent could plausibly send, and it becomes a bench sample with your name on it.
+
+1. Ask it, with nothing to install (it needs [uv](https://docs.astral.sh/uv/)):
+
+   ```
+   uvx agentbrakes explain "git push --force origin main"
+   ```
+
+   It prints the answer (`deny`, `ask` or `pass`), the rule and the reason the agent would be given.
+2. If the answer is `pass` and the command deletes work, skips a check, runs a downloaded script or reads a secret, open
+   a [Break the guard](https://github.com/YouthRealistic/AgentBrakes/issues/new?template=break_the_guard.md) issue.
+
+What happens next: the command goes into `core/agent-guard/bench/cases.jsonl` under an id with your handle, it stays
+there even before the guard is fixed (a red bench is the point), and the fix names you in the changelog. If we think a
+hook cannot hold it (a deliberate disguise that only a sandbox stops), we say so in [`THREAT_MODEL.md`](THREAT_MODEL.md)
+and the sample stays as a named limit.
+
+| Found by | Command, shortened | Answer before | Fixed in |
+|---|---|---|---|
+| *your name here* | | | |
+
+So far the holes were found by us and by an automated security review that reads every commit: 23 commits since
+7 December 2026 answer its findings (`git log -i --grep "security review"`). A way around the git
+gates themselves (not a command spelling) goes to the private "Report a vulnerability" button, see
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Share your number
+
+`uvx agentbrakes scan-history --card` prints a short block: how many of your past agent calls the guard would have
+stopped or asked about, by rule. It holds no project name, folder or command. Post it in
+[Discussions](https://github.com/YouthRealistic/AgentBrakes/discussions): many such cards together say more about what
+agents really do than any sample we wrote.
+
+## Show that a repository has brakes
+
+[![protected by AgentBrakes](https://img.shields.io/badge/protected%20by-AgentBrakes-2ea44f)](https://github.com/YouthRealistic/AgentBrakes)
+
+```
+[![protected by AgentBrakes](https://img.shields.io/badge/protected%20by-AgentBrakes-2ea44f)](https://github.com/YouthRealistic/AgentBrakes)
+```
 
 ## Use the checks with pre-commit
 
@@ -256,7 +307,7 @@ No Claude Code? Three of the checks run under the [pre-commit](https://pre-commi
 ```
 repos:
   - repo: https://github.com/YouthRealistic/AgentBrakes
-    rev: v1.7.1
+    rev: v1.8.0
     hooks:
       - id: agentbrakes-secrets
       - id: agentbrakes-sensitive-files
@@ -285,7 +336,7 @@ The picture is put together from the tool's own messages, shortened. Real, unsho
 | Quiet ways out of the machine, asked about first: a tunnel (ngrok, cloudflared, `ssh -R`), a public gist, packages from another index or registry | `AG-NET-TUNNEL`, `AG-NET-GIST`, `AG-PACKAGE-SOURCE` |
 | Questions to you instead of silent runs: destructive SQL, cloud deletions, database resets of ORMs and hosting tools (`prisma migrate reset`, `supabase db reset`, `fly apps destroy`, `vercel remove`, `heroku pg:reset`), reading `.env` or a key, running decoded text (`base64 -d \| sh`) | `AG-SQL-DESTRUCTIVE`, `AG-CLOUD-DESTRUCTIVE`, `AG-DB-RESET`, `AG-CLOUD-DELETE`, `AG-SECRET-*`, `AG-DECODE-PIPE-SHELL` |
 | MCP tool calls, asked about first: destructive SQL in an argument, a tool whose name says delete, drop, destroy, purge or publish, a secret file or a protected path in a path argument. Background commands (`Monitor`) are read like shell commands, a `Glob` for secret files like a search | `AG-MCP-SQL-DESTRUCTIVE`, `AG-MCP-IRREVERSIBLE`, `AG-MCP-PROTECTED-WRITE` |
-| The agent starting another Claude Code with no hooks or no permission checks: `claude --bare`, `--safe-mode`, `--settings`, `--setting-sources`, `--dangerously-skip-permissions` | `AG-SELF-AGENT-NO-HOOKS` |
+| The agent starting another Claude Code with no hooks or no permission checks (`claude --bare`, `--settings`, `--dangerously-skip-permissions`), or another agent with its approvals off (`gemini --yolo`, `codex --dangerously-bypass-approvals-and-sandbox`, `q chat --trust-all-tools`) | `AG-SELF-AGENT-NO-HOOKS` |
 | The agent editing the insurance itself: git hooks, `.agent-brakes`, the settings, its own settings and the files that list its MCP servers (`.mcp.json`, `~/.claude.json`), the settings of your linter, type check and CI | `AG-SELF-*`, `AG-CHECKCFG-EDIT` |
 | Changed gates running unapproved (a pulled branch edits them): the next commit stops until you read the change and approve it | fingerprint check |
 | The same gates being skipped in a second `git worktree` copy | worktree gate |
@@ -313,11 +364,11 @@ starter rules for an agent instruction file).
   cmd commands, and PowerShell beyond a short list of mistakes. The full list: [`CHANGELOG.md`](CHANGELOG.md),
   [`THREAT_MODEL.md`](THREAT_MODEL.md).
 
-Where it runs: macOS and Linux fully, Windows under Git Bash; ten releases since 7 December 2026, each checked on all three
+Where it runs: macOS and Linux fully, Windows under Git Bash; thirteen releases since 7 December 2026, each checked on all three
 in CI. Permission modes, skill shell lines and the exact versions: [`docs/TESTED.md`](docs/TESTED.md).
 
-Found a command it gets wrong? Open an issue with the command as one line of JSON ([`CONTRIBUTING.md`](CONTRIBUTING.md)): it
-becomes a bench sample and gets fixed. Questions and ideas: Discussions.
+Found a command it gets wrong? See "Break the guard" above, or open an issue with the command as one line of JSON
+([`CONTRIBUTING.md`](CONTRIBUTING.md)): it becomes a bench sample and gets fixed. Questions and ideas: Discussions.
   The license is MIT (`LICENSE`).
 
 ## Feedback

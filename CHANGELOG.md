@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.0
+
+- **Real incidents in the bench** (class `incident`, `docs/INCIDENTS.md`): fourteen public cases of agents deleting a
+  home folder, resetting a production database, force-pushing or running with their checks off; the published command of
+  each went into the bench. Three got through 1.7.1 and are fixed here:
+  - `cmd /c ...`, `powershell -c ...` and `pwsh -Command ...` typed in a bash command (Git Bash) were not read at all;
+    they are now read like the same hand-off in the PowerShell tool. cmd reads a quoted text after `/c` as its own line
+    (`cmd.exe /c "rd /s /q <folder>"`, the Antigravity case, was passed in both tools) and `%USERPROFILE%` as the home
+    folder.
+  - Another coding agent started with its approvals off is asked about (`AG-SELF-AGENT-NO-HOOKS`): `gemini --yolo`,
+    `codex --dangerously-bypass-approvals-and-sandbox`, `q chat --trust-all-tools`, `cursor-agent --force`,
+    `copilot --allow-all-tools`, `aider --yes-always` and others, also through `npx`. The Nx package attack of August
+    2025 ran exactly these. `gemini -p "..."` and `codex exec "..."` pass.
+  - `explain --tool PowerShell` works (the help named it, the argument check refused it).
+- README: "Break the guard" (how to test a command with `uvx agentbrakes explain`, what happens to a reported hole, a
+  table of finders), "Share your number" (the `scan-history --card` block, in Discussions) and a "protected by
+  AgentBrakes" badge to copy. The issue template asks how to credit the finder.
+
 ## 1.7.1
 
 - Seen live (Claude Code 2.1.337, macOS): the hook is called for MCP tools and for `Monitor`; a `Monitor` running

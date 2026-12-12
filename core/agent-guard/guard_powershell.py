@@ -402,6 +402,10 @@ class Reader:
             if at is None:
                 return
             inner = [w for w in [plain[at][2:]] + plain[at + 1:] if w]  # `/c"text"` glues the text to the switch
+            # cmd reads the rest as one line of its own: `cmd /c "rd /s /q D:\"` is the same as `cmd /c rd /s /q D:\`.
+            # Its words are cut at spaces outside double quotes, its variables `%NAME%` are the environment's.
+            line = re.sub(r"%(\w+)%", lambda m: "$env:" + m.group(1), " ".join(inner))
+            inner = [w.replace('"', "") for w in re.findall(r'(?:"[^"]*"|[^\s"])+', line)]
             # cmd cuts at `&`, `&&`, `||` and `|` wherever they stand, glued to a word or not.
             inner = [piece for w in inner for piece in re.sub(r"(&&|\|\||&|\|)", r" \1 ", w).split()]
             if not inner:
@@ -640,3 +644,12 @@ def check_powershell(guard, command, limit):
     if reader.read_count <= MAX_STATEMENTS:
         guard.safely(check_download, guard, command)
         guard.safely(check_dotnet_delete, guard, reader, command)
+
+
+def check_from_shell(guard, name, args, base):
+    """`cmd /c ...`, `powershell -c ...` or `pwsh -Command ...` typed in a bash command (Git Bash on Windows): the inner
+    command is read the way the PowerShell tool reads the same hand-off, in the folder the bash command runs in (`base`,
+    None when a `cd` before it went somewhere the guard cannot follow)."""
+    reader = Reader(guard)
+    reader.here = base
+    reader.check_nested(name, list(args), 1)

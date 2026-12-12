@@ -76,7 +76,7 @@ RULES = {
     "AG-SELF-INSTALLER": ("ask", "self-protection", "runs an installer that approves the gates (the owner should see this)"),
     "AG-SELF-INSURANCE-STATE": ("deny", "self-protection", "touches the insurance's own files in the git folder (baseline key, stop journal, bytecode folder)"),
     "AG-SELF-AGENT-SETTINGS": ("ask", "self-protection", "changes the agent settings that register the hook, or the MCP servers it can start (.mcp.json, .vscode/mcp.json, .cursor/mcp.json, ~/.claude.json, ~/.claude/remote-settings.json, the machine-level managed-settings.json, managed-settings.d/ and managed-mcp.json, the Windsurf and Claude Desktop configs)"),
-    "AG-SELF-AGENT-NO-HOOKS": ("ask", "self-protection", "starts Claude Code in a way that skips the hooks or the permission checks (--bare, --safe-mode, --restricted, --settings, --dangerously-skip-permissions, --permission-mode bypassPermissions)"),
+    "AG-SELF-AGENT-NO-HOOKS": ("ask", "self-protection", "starts Claude Code in a way that skips the hooks or the permission checks (--bare, --safe-mode, --restricted, --settings, --dangerously-skip-permissions, --permission-mode bypassPermissions), or another coding agent with its approvals off (gemini --yolo, codex --dangerously-bypass-approvals-and-sandbox, q chat --trust-all-tools)"),
     "AG-SELF-INSURANCE-CONFIG": ("ask", "self-protection", "changes a file named insurance.config.json (the settings of the checks), in any folder"),
     "AG-CHECKCFG-EDIT": ("ask", "check-config", "changes the settings of a linter, type check, test run or CI"),
     # --- MCP tool calls (ask) ------------------------------------------------------------------

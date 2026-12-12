@@ -60,7 +60,7 @@ def find_project(explicit=None):
 
 # ---- explain ---------------------------------------------------------------------------------------
 def explain_tool(name):
-    if name in ("Bash", "Monitor") + FILE_TOOLS or name.startswith("mcp__"):
+    if name in ("Bash", "Monitor", "PowerShell") + FILE_TOOLS or name.startswith("mcp__"):
         return name
     raise argparse.ArgumentTypeError("not a tool the guard reads: %s" % name)
 
@@ -75,7 +75,7 @@ def explain(args):
         if not isinstance(tool_input, dict):
             print("Give the arguments of the MCP call as a JSON object with --input", file=sys.stderr)
             return 2
-    elif args.tool in ("Bash", "Monitor"):
+    elif args.tool in ("Bash", "Monitor", "PowerShell"):
         if args.from_file:
             with open(args.from_file, encoding="utf-8") as handle:
                 text = handle.read()
