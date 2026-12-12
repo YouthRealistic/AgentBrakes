@@ -45,7 +45,8 @@
 - README: a plain first screen (what it is, two commands, the three parts) and a shorter "What it is not". The animation
   is drawn as cards from real answers and starts with the commit gate refusing a commit that skips a test.
 - Bench: 1534 samples (916 dangerous, 618 harmless). The guard stops 916 of 916 and passes 618 of 618; the seven-pattern
-  example hook stops 142 and raises 53 false alarms. 74 rule identifiers.
+  example hook stops 142 and raises 53 false alarms. 74 rule identifiers. A sample may now say `"only": "posix"`: six samples
+  with system paths of macOS and Linux are left out on Windows, where the bench has 1528.
 
 ## 1.6.0
 

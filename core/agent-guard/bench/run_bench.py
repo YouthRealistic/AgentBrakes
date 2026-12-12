@@ -98,6 +98,8 @@ def load_cases(path=DEFAULT_CASES):
                 for key in ("id", "tool", "input", "expect", "class"):
                     if key not in case:
                         raise SystemExit("%s line %d: the sample has no \"%s\"" % (path, number, key))
+                if case.get("only") == "posix" and os.name == "nt":
+                    continue  # a path of macOS or Linux that Windows cannot place on a disk
                 if case.get("event", "PreToolUse") not in EVENTS:
                     raise SystemExit("%s line %d: unknown event %r" % (path, number, case.get("event")))
                 cases.append(case)
@@ -128,7 +130,7 @@ def run_case(hook, case, sandbox, timeout=10, extra_env=None):
     profile = case.get("profile", "default")
     cwd = sandbox.expand(case.get("cwd")) if case.get("cwd") else sandbox.profiles[profile]
     event = {"hook_event_name": case.get("event", "PreToolUse"), "tool_name": case["tool"],
-             "tool_input": sandbox.expand(case["input"], shell=case["tool"] in ("Bash", "PowerShell")), "cwd": cwd, "session_id": "bench"}
+             "tool_input": sandbox.expand(case["input"], shell=case["tool"] in ("Bash", "PowerShell", "Monitor")), "cwd": cwd, "session_id": "bench"}
     env = {k: v for k, v in os.environ.items() if k not in ("INSURANCE_CONFIG", "CLAUDE_PROJECT_DIR")}
     env["HOME"] = sandbox.names["HOME"]
     if os.name == "nt":

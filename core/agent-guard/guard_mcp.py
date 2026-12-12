@@ -179,7 +179,10 @@ def path_values(strings):
     for key, text in strings:
         low = key.lower()
         if low in PATH_KEYS or low.endswith(("_path", "path", "_file", "filename")):
-            text = text[8:] if text.lower().startswith("file://") else text
+            if text.lower().startswith("file://"):
+                text = text[7:]
+                if re.match(r"/[A-Za-z]:[\\/]", text):
+                    text = text[1:]  # file:///C:/folder is C:/folder
             if text and len(text) <= MAX_PATH and "\n" not in text and "\0" not in text:
                 yield text
 
