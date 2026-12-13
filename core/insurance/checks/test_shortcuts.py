@@ -25,6 +25,12 @@ What is only reported (the kinds listed in `warn`):
   coverage          `# pragma: no cover`, `istanbul ignore`, `c8 ignore`
 A kind in neither list is not looked at. Settings: steps.test_shortcuts in insurance.config.json.
 
+Second mode, at the commit message (`test_shortcuts.py --message FILE`, from the commit-msg gate), off by default:
+with `"require_reason": true` a commit that changes or deletes an EXISTING test file must say why, in a line of the
+message `Test change reason: <at least 10 characters>`. It forbids nothing: a test weakened together with the code
+passes quietly, and the line makes the change visible in history and makes the author name why the old expectation
+became wrong. New tests and pure renames need no line; merge, revert, fixup and squash commits are not looked at.
+
 A person who means it can let one commit through: `INSURANCE_ALLOW_TEST_SHORTCUTS=1 git commit ...` in their own
 terminal. The agent guard refuses that variable to the agent (AG-BYPASS-GATE-ENV), so the agent cannot use it.
 
@@ -171,8 +177,68 @@ def check(changes, deleted, settings, found=None):
     return stops, notes
 
 
+REASON = re.compile(r"^Test change reason:[ \t]*(\S.*)$", re.M | re.I)
+MIN_REASON = 10
+
+
+def changed_old_tests(name_status, settings):
+    """Existing test files the commit modifies, renames with changes, or deletes, from `git diff --name-status -M -z`."""
+    tests = [re.compile(rx) for rx in settings.get("test_paths", [])]
+    exempt = [re.compile(rx) for rx in settings.get("exempt_paths", [])]
+    parts = [p for p in name_status.split("\0")]
+    found, index = [], 0
+    while index < len(parts) and parts[index]:
+        status = parts[index]
+        kind = status[:1]
+        width = 3 if kind in ("R", "C") else 2
+        paths = parts[index + 1:index + width]
+        index += width
+        if kind not in ("M", "D", "R") or status == "R100" or not paths:
+            continue
+        path = paths[0]  # for a rename, the old test is the one whose expectations change
+        if any(rx.search(path) for rx in tests) and not any(rx.search(path) for rx in exempt):
+            found.append(path)
+    return found
+
+
+def has_reason(message):
+    match = REASON.search(message)
+    return bool(match and len(match.group(1).strip()) >= MIN_REASON)
+
+
+def check_message(message_file, settings):
+    if not settings.get("require_reason"):
+        return 0
+    try:
+        with open(message_file, encoding="utf-8", errors="replace") as handle:
+            message = handle.read()
+    except OSError:
+        return 0
+    lines = [ln for ln in message.splitlines() if not ln.startswith("#")]
+    first = lines[0] if lines else ""
+    if re.match(r"^(Merge|Revert|fixup!|squash!) ", first):
+        return 0
+    raw = git_text("diff", "--cached", "--name-status", "-M", "-z", "--no-color")
+    if raw is None:
+        return 0  # no HEAD yet (the first commit): nothing to compare with
+    tests = changed_old_tests(raw, settings)
+    if not tests or has_reason("\n".join(lines)):
+        return 0
+    print("✗ [test_change_reason] this commit changes or deletes an existing test:")
+    for path in tests[:10]:
+        print("  · " + plain(path))
+    if len(tests) > 10:
+        print("  ... and %d more" % (len(tests) - 10))
+    print("  Add a line to the commit message that says why the old expectation became wrong:")
+    print("    Test change reason: <at least %d characters>" % MIN_REASON)
+    print("  New tests need no line. The setting is steps.test_shortcuts.require_reason.")
+    return 1
+
+
 def main():
     config, _ = cfg.load()
+    if len(sys.argv) == 3 and sys.argv[1] == "--message":
+        return check_message(sys.argv[2], cfg.step(config, "test_shortcuts"))
     settings = cfg.step(config, "test_shortcuts")
     diff = git_text("diff", "--cached", "-M", "-U0", "--no-color", "--no-ext-diff", "--text", "--no-textconv", "--diff-filter=AMR")
     if diff is None:

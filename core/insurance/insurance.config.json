@@ -54,7 +54,8 @@
       "code_paths": ["\\.(py|js|jsx|ts|tsx|mjs|cjs|mts|cts|go|rb|java|kt|rs|swift|php|cs|vue|svelte)$"],
       "exempt_paths": ["^\\.agent-(brakes|core)/", "(^|/)(vendor|node_modules|third_party)/"],
       "block": ["focus", "skip", "blanket_suppress"],
-      "warn": ["conditional_skip", "named_suppress", "removed_asserts", "deleted_test_file", "expected_failure", "coverage"]
+      "warn": ["conditional_skip", "named_suppress", "removed_asserts", "deleted_test_file", "expected_failure", "coverage"],
+      "require_reason": false
     },
     "commit_message": {
       "enabled": true,

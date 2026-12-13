@@ -307,7 +307,7 @@ No Claude Code? Three of the checks run under the [pre-commit](https://pre-commi
 ```
 repos:
   - repo: https://github.com/YouthRealistic/AgentBrakes
-    rev: v1.8.0
+    rev: v1.9.0
     hooks:
       - id: agentbrakes-secrets
       - id: agentbrakes-sensitive-files
@@ -364,7 +364,7 @@ starter rules for an agent instruction file).
   cmd commands, and PowerShell beyond a short list of mistakes. The full list: [`CHANGELOG.md`](CHANGELOG.md),
   [`THREAT_MODEL.md`](THREAT_MODEL.md).
 
-Where it runs: macOS and Linux fully, Windows under Git Bash; thirteen releases since 7 December 2026, each checked on all three
+Where it runs: macOS and Linux fully, Windows under Git Bash; fourteen releases since 7 December 2026, each checked on all three
 in CI. Permission modes, skill shell lines and the exact versions: [`docs/TESTED.md`](docs/TESTED.md).
 
 Found a command it gets wrong? See "Break the guard" above, or open an issue with the command as one line of JSON

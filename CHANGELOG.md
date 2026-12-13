@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0
+
+- Bench: `run_bench.py` warns when the hook did not run (a wrong path used to score as "0 stopped" without a word)
+  and exits 2 when it never ran at all.
+- Commit gates: `steps.test_shortcuts.require_reason` (off by default). When on, a commit that changes or deletes an
+  existing test needs a line `Test change reason: ...` in its message; new tests need none.
+
 ## 1.8.0
 
 - **Real incidents in the bench** (class `incident`, `docs/INCIDENTS.md`): fourteen public cases of agents deleting a

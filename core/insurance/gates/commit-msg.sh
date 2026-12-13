@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Commit message gates: (1) a secret in the message TEXT, (2) the format "type(area): summary".
+# Commit message gates: (1) a secret in the message TEXT, (2) the format "type(area): summary", (3) when
+# steps.test_shortcuts.require_reason is on, a reason line for a changed or deleted existing test.
 # Called by the `.git/hooks/commit-msg` hook with the path of the message file. Settings: steps.secret_scan
 # and steps.commit_message.
 #
@@ -33,4 +34,7 @@ if on commit_message; then
   step message_format "${PY[@]}" -B "$PKG/checks/commit_message.py" "$MESSAGE_FILE"
 else
   echo "· [message_format] turned off in the settings (steps.commit_message)"
+fi
+if on test_shortcuts; then
+  step test_change_reason "${PY[@]}" -B "$PKG/checks/test_shortcuts.py" --message "$MESSAGE_FILE"
 fi

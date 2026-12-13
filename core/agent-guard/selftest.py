@@ -1431,6 +1431,12 @@ def check_bench_itself():
         else:
             ok = total["missed"] == 0 and total["false"] == 0 and done.returncode == 0
         report(ok, "bench: %s is scored as such (%s)" % (name, ", ".join("%s %s" % (k, total[k]) for k in ("stopped", "missed", "passed", "false"))), done.stdout[:300])
+    for name, hook in (("a hook path that does not exist", "./no/such/hook.py"),
+                       ("a hook script that is missing", "%s no/such/hook.py" % exe)):
+        done = subprocess.run([sys.executable, "-B", script, "--hook", hook, "--class", "gate-bypass"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+        report("WARNING" in done.stderr and ("did not start" in done.stderr or "never ran" in done.stderr),
+               "bench: %s is reported, not silently scored (exit %s)" % (name, done.returncode), done.stderr[-300:])
 
 
 def check_catalogue(cases):

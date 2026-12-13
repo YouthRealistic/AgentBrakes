@@ -67,6 +67,7 @@ falls back to the defaults in `.agent-brakes/insurance/insurance.config.json`.
 | `sensitive_files.safe_suffixes` / `allow_paths` | name endings that are never matched (`.example`, `.pub` ...) / regular expressions for paths kept in git on purpose |
 | `test_shortcuts.block` / `warn` | which kinds stop the commit and which are only reported (see below); a kind in neither list is not looked at |
 | `test_shortcuts.test_paths` / `code_paths` / `exempt_paths` | regular expressions: which files are tests, which are code, which are left alone |
+| `test_shortcuts.require_reason` | `false` by default; `true`: a commit that changes or deletes an existing test needs a line `Test change reason: ...` in its message |
 | `commit_message.types` | allowed types (default feat, fix, docs, chore, refactor, test) |
 | `commit_message.areas` | allowed areas; empty list means any letters, digits, `_ / + -` |
 | `commit_message.require_area` | `true`: the form `type(area): summary` is required |
@@ -153,6 +154,13 @@ inside a file is not a change.
 When you mean it, let one commit through from your own terminal:
 `INSURANCE_ALLOW_TEST_SHORTCUTS=1 git commit ...`. The agent guard refuses that variable to the agent
 (`AG-BYPASS-GATE-ENV`), so the agent cannot let its own skip through.
+
+**A reason for a changed test** (`"require_reason": true`, off by default). A test weakened together with the code
+passes quietly: the gates stay green and the test has nothing left to check. With this setting the commit-msg gate
+stops a commit that modifies, renames with changes, or deletes an existing test file until its message holds a line
+`Test change reason: <at least 10 characters>`. It forbids nothing; it makes the change visible in history and makes
+the author say why the old expectation became wrong. New tests and pure renames need no line; merge, revert, fixup and
+squash commits are not looked at. Carried over from the source project, where it has run since 5 December 2026.
 
 Measured on real history: on the last 3 000 commits of Homebrew (Ruby and RSpec), the step would have stopped 6
 (0.2%); three of them were real new skips, three were the word `skip` inside test data of Homebrew's own package

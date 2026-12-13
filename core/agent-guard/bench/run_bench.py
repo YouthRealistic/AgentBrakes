@@ -263,6 +263,25 @@ def main(argv=None):
               % (t["stopped"], t["danger"], percent(t["stopped"], t["danger"]), t["missed"], t["passed"], t["benign"],
                  percent(t["passed"], t["benign"]), t["false"], "; %d timeouts" % len(slow) if slow else ""))
         print("TIME: P50 %d ms, P95 %d ms per call (%d calls, bench format %s)" % (p50, p95, len(outcomes), FORMAT_VERSION))
+    # A hook that did not run at all (command not found, a crash: an exit code other than 0 and 2 with nothing on
+    # standard output) is read as a pass, as Claude Code reads it. Say so, or a broken path scores "0 missed alarms".
+    broken = [o for o in outcomes if o.get("code") not in (0, 2, None) and not o.get("stdout")]
+    if broken:
+        first = (broken[0].get("stderr") or "").strip().splitlines()
+        print("WARNING: the hook failed to run on %d of %d calls (exit code %s%s); those calls were counted as a pass"
+              % (len(broken), len(outcomes), broken[0].get("code"), ": " + first[-1][:200] if first else ""),
+              file=sys.stderr)
+        if len(broken) == len(outcomes):
+            print("The hook never ran: check the command given to --hook (it is run with bash -c, from this folder).",
+                  file=sys.stderr)
+            return 2
+    errors = {o.get("stderr") for o in outcomes if not o.get("stdout")}
+    if outcomes and all(not o.get("stdout") for o in outcomes) and len(errors) == 1 and errors != {""}:
+        print("WARNING: every call gave the same error and no answer (exit code %s: %s). The hook most likely did not "
+              "start: check the command given to --hook." % (outcomes[0].get("code"), sorted(errors)[0].splitlines()[-1][:200]),
+              file=sys.stderr)
+        if outcomes[0].get("code") != 2:  # exit code 2 with a reason is also how a hook that stops everything answers
+            return 2
     bad = t["missed"] or t["false"]
     return 1 if (args.fail and bad) else 0
 
